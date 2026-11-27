@@ -1,0 +1,2332 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>広島 電子黒板</title>
+<style>
+  :root{
+    --blue-deep:#1c4e9c; --blue:#2f6fd6; --green:#1f9d55; --red:#d64545; --amber:#a76a00;
+    --text-primary:#1a2433; --text-secondary:#4a5568; --muted:#8a94a6;
+    --surface-0:#f4f7fb; --surface-1:#ffffff; --border:#dbe3ee; --grid:#c9d3e2;
+  }
+  *{ box-sizing:border-box; }
+  body{ margin:0; font-family:"Hiragino Sans","Yu Gothic",sans-serif; background:var(--surface-0); color:var(--text-primary); }
+  header{ display:flex; align-items:center; gap:14px; padding:12px 20px; background:var(--surface-1); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:10; flex-wrap:wrap; }
+  header h1{ font-size:19px; margin:0; font-weight:800; color:var(--blue-deep); }
+  header .clock{ font-size:13px; color:var(--muted); font-weight:700; }
+  header .status{ margin-left:auto; font-size:12px; font-weight:700; color:var(--muted); }
+  nav.tabs{ display:flex; gap:4px; padding:10px 20px 0; background:var(--surface-1); border-bottom:1px solid var(--border); overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  nav.tabs button{ appearance:none; cursor:pointer; font-family:inherit; font-size:14px; font-weight:800; border:none; background:transparent; color:var(--text-secondary); padding:10px 14px; border-bottom:3px solid transparent; flex:0 0 auto; white-space:nowrap; }
+  nav.tabs button.sel{ color:var(--blue-deep); border-bottom-color:var(--blue-deep); }
+  .view{ display:none; padding:18px 22px 40px; max-width:1280px; margin:0 auto; }
+  .view.show{ display:block; }
+  html{ -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+  img, svg, video{ max-width:100%; }
+  .md-modal .box{ max-height:calc(82vh / var(--hb-zoom, 1)) !important; }
+
+  /* ===== 大画面モード（舟数モニター用。ヘッダー・タブを隠して数字だけ大きく出す） ===== */
+  #fn-kiosk-exit{ display:none; position:fixed; right:14px; top:12px; z-index:9999; appearance:none; cursor:pointer; font-family:inherit; font-size:14px; font-weight:800; border:2px solid var(--blue-deep); background:#fff; color:var(--blue-deep); padding:6px 14px; border-radius:18px; }
+  body.kiosk header, body.kiosk nav.tabs{ display:none !important; }
+  body.kiosk #fn-kiosk-exit{ display:block; }
+  body.kiosk .view{ max-width:none; }
+
+  /* ===== 電子黒板ホーム・本日荷造りタブ（センター電子黒板のカード/予測ストリップ構成に合わせる） ===== */
+  .card{ background:var(--surface-1); border:1px solid var(--border); border-radius:14px; padding:16px 18px; margin-bottom:16px; }
+  .card > h3{ margin:0 0 12px; font-size:15px; font-weight:800; color:var(--text-primary); display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .card > h3 .tag{ font-size:11px; font-weight:700; color:var(--muted); background:var(--surface-0); padding:2px 9px; border-radius:10px; }
+  .card > .stat-row{ margin-bottom:0; }
+  .card .nz-qty-bar{ background:var(--surface-0); margin:14px 0 0; }
+  .stat-row{ display:flex; gap:14px; flex-wrap:wrap; margin-bottom:18px; }
+  .stat-card{ background:var(--surface-1); border:1px solid var(--border); border-radius:14px; padding:14px 20px; min-width:180px; flex:1; }
+  .stat-card .lbl{ font-size:12px; font-weight:800; color:var(--muted); }
+  .stat-card .val{ font-size:32px; font-weight:800; color:var(--blue-deep); font-variant-numeric:tabular-nums; }
+  .stat-card .val .u{ font-size:14px; color:var(--text-secondary); margin-left:4px; }
+  .stat-card .sub{ font-size:11px; color:var(--text-secondary); font-weight:600; margin-top:6px; line-height:1.4; }
+  .warn-box{ background:#fff6e6; border:1px solid #f0d38a; color:var(--amber); font-size:13px; font-weight:700; padding:10px 14px; border-radius:10px; margin-bottom:14px; }
+  .match-msg{ background:#e7f6e7; border:1.5px solid #7ecb7e; color:#1c7d1c; font-size:15px; font-weight:800; text-align:center; padding:14px; border-radius:12px; margin-bottom:14px; line-height:1.6; }
+  .foot-note{ font-size:11px; color:var(--muted); margin-top:6px; line-height:1.7; }
+
+  /* ===== 一致確認タイル（ホーム画面。センター電子黒板の match-tile 相当） ===== */
+  .stat-card.match-card{ display:flex; flex-direction:column; }
+  .stat-card.match-card .mm{ flex:1; display:flex; align-items:center; justify-content:center; text-align:center; margin-top:8px; font-size:17px; font-weight:800; padding:12px 10px; border-radius:10px; line-height:1.45; background:var(--surface-0); color:var(--text-secondary); }
+  .stat-card.match-card .mm.ok{ background:#e7f6e7; color:#1c7d1c; }
+  .stat-card.match-card .mm.bad{ background:#fdecea; color:#7a1f1f; }
+
+  /* ===== 📢 お知らせ（Slack連携） ===== */
+  .news-item{ padding:9px 0; border-bottom:1px dashed var(--grid); }
+  .news-item:last-child{ border-bottom:none; }
+  .news-item .meta{ display:flex; align-items:center; gap:6px; margin-bottom:3px; flex-wrap:wrap; }
+  .news-item .from{ font-size:11px; font-weight:800; color:#fff; background:#6b4ec9; padding:1px 7px; border-radius:10px; }
+  .news-item .date{ font-size:11px; color:var(--muted); font-weight:700; }
+  .news-item .new-badge{ font-size:10px; font-weight:800; color:#fff; background:var(--red); padding:1px 6px; border-radius:8px; letter-spacing:.05em; animation:newblink 1.4s ease-in-out infinite; }
+  @keyframes newblink{ 0%,100%{opacity:1;} 50%{opacity:.35;} }
+  .news-item .nz-badge{ font-size:10px; font-weight:800; color:#fff; background:#a4632a; padding:1px 6px; border-radius:8px; }
+  .news-item .body{ font-size:13px; font-weight:600; color:var(--text-primary); line-height:1.5; white-space:pre-wrap; }
+  .news-empty{ font-size:12px; color:var(--muted); padding:8px 0; line-height:1.7; }
+  .news-more{ margin-top:10px; text-align:center; }
+  .news-more button{ background:var(--surface-0); border:1px solid var(--border); border-radius:8px; padding:6px 12px; font-size:12px; font-weight:700; color:var(--blue-deep); cursor:pointer; font-family:inherit; }
+  .news-more button:hover{ background:#eef3fb; }
+  .md-modal{ position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; z-index:9999; }
+  .md-modal.show{ display:flex; }
+  .md-modal .box{ background:var(--surface-1); width:min(560px,92vw); max-height:82vh; overflow:auto; border-radius:14px; padding:18px 22px; box-shadow:0 20px 60px rgba(0,0,0,.3); }
+  .md-modal h4{ margin:0 0 12px; font-size:18px; color:var(--text-primary); }
+  .md-modal .close{ float:right; border:none; background:none; font-size:24px; line-height:1; cursor:pointer; color:var(--muted); }
+  /* 本日荷造りタブ：【荷造り】タグ付きお知らせの注意文 */
+  #nz-notice:empty{ display:none; }
+  .nz-alert{ display:flex; gap:10px; align-items:flex-start; background:#fff5ec; border:1px solid #f0c89a; border-left:5px solid #e07b1a; border-radius:10px; padding:10px 14px; margin-bottom:8px; cursor:pointer; }
+  .nz-alert:hover{ background:#ffeede; }
+  .nz-alert .ic{ font-size:18px; line-height:1.4; }
+  .nz-alert .tx{ font-size:13px; font-weight:700; color:#8a4b00; line-height:1.5; }
+  .nz-alert .who{ font-weight:800; }
+
+  /* ===== ✅ TODOリスト ===== */
+  .todo-tabs{ display:flex; gap:6px; margin-bottom:8px; }
+  .todo-tabs span{ font-size:11px; padding:3px 10px; border-radius:12px; background:var(--surface-0); color:var(--text-secondary); font-weight:700; }
+  .todo-tabs span.active{ background:var(--blue); color:#fff; }
+  .todo-item{ display:flex; align-items:center; gap:8px; font-size:14px; padding:7px 0; cursor:pointer; user-select:none; border-bottom:1px dashed var(--grid); }
+  .todo-item:last-child{ border-bottom:none; }
+  .todo-item .box{ width:18px; height:18px; border:2px solid var(--muted); border-radius:4px; flex:none; position:relative; }
+  .todo-item.done .box{ background:var(--green); border-color:var(--green); }
+  .todo-item.done .box::after{ content:'✓'; color:#fff; font-size:13px; font-weight:900; position:absolute; left:2px; top:-2px; }
+  .todo-item.done span.todo-task{ text-decoration:line-through; color:var(--muted); }
+  .todo-item span.todo-task{ flex:1 1 auto; font-weight:700; }
+  .todo-item span.todo-freq{ font-size:10px; color:var(--text-secondary); background:var(--surface-0); border-radius:8px; padding:1px 7px; flex:none; }
+  .todo-empty{ font-size:12px; color:var(--muted); line-height:1.7; }
+
+  /* ホーム画面の2カラム（お知らせ｜TODO）。狭い画面では自動で縦積み */
+  .board-cols{ display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start; }
+  .board-cols > .card{ flex:1 1 320px; margin-bottom:0; }
+  .section-ttl{ font-size:15px; font-weight:800; color:var(--text-primary); margin:22px 0 8px; }
+  table.progress-tbl{ width:100%; border-collapse:collapse; background:var(--surface-1); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  table.progress-tbl th, table.progress-tbl td{ padding:10px 12px; border-bottom:1px solid var(--border); font-size:14px; text-align:left; }
+  table.progress-tbl th{ background:var(--surface-0); color:var(--text-secondary); font-weight:800; font-size:12px; }
+  table.progress-tbl td.val{ text-align:right; font-variant-numeric:tabular-nums; font-weight:700; }
+  table.progress-tbl tr:last-child td{ border-bottom:none; }
+  .save-bar{ display:flex; align-items:center; gap:12px; margin-top:14px; }
+  .save-bar button{ appearance:none; cursor:pointer; font-family:inherit; font-size:14px; font-weight:800; border:none; background:var(--blue); color:#fff; padding:10px 20px; border-radius:20px; }
+  .save-bar button:active{ transform:scale(0.97); }
+  .save-bar .msg{ font-size:13px; font-weight:700; color:var(--muted); }
+  .empty-note{ font-size:13px; color:var(--muted); padding:16px 4px; }
+  .nz-qty-bar{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:var(--surface-1); border:1px solid var(--border); border-radius:10px; padding:10px 14px; margin-bottom:10px; font-size:13px; }
+  .nz-qty-lbl b{ color:var(--blue-deep); font-size:15px; }
+  .nz-btn{ appearance:none; cursor:pointer; font-family:inherit; font-size:13px; font-weight:800; border:none; background:var(--blue); color:#fff; padding:8px 16px; border-radius:16px; }
+  .nz-btn.sub{ background:#fff; color:var(--blue-deep); border:1.5px solid var(--blue); padding:6px 12px; font-size:12px; }
+
+  /* ===== 本日荷造りタブ（センター電子黒板と同じカード行デザイン） ===== */
+  .nz-summary{ display:flex; gap:20px; align-items:center; margin-bottom:14px; flex-wrap:wrap; }
+  .nz-summary .s{ text-align:right; }
+  .nz-summary .s .lbl{ font-size:11px; color:var(--muted); font-weight:700; }
+  .nz-summary .s .val{ font-size:24px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1; color:var(--blue-deep); }
+  .nz-summary .s .val small{ font-size:12px; font-weight:700; color:var(--text-secondary); margin-left:2px; }
+  .nz-summary .s.done .val{ color:var(--green); }
+  .nz-summary .s.pending .val{ color:var(--amber); }
+  /* 2026-10-03〜 センター電子黒板と同じく、日付ごとの明細を左右2列で行詰め（狭い画面では1列） */
+  .nz-rows{ display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:start; }
+  @media (max-width:900px){ .nz-rows{ grid-template-columns:1fr; } }
+  .nz-row .qc4 .carry-note{ display:block; font-size:10px; font-weight:800; color:#7a4fc9; margin-top:2px; line-height:1.3; }
+  .nz-row .qc4 .carry-note.out{ color:#b45309; }
+  .nz-status .auto{ font-size:10px; font-weight:700; opacity:.75; margin-left:2px; }
+  .nz-row{ background:var(--surface-1); border:1px solid var(--border); border-radius:12px; padding:10px 14px; display:flex; flex-direction:column; gap:8px; }
+  .nz-row.is-done{ opacity:.62; }
+  .nz-row.is-done .cust{ text-decoration:line-through; text-decoration-color:#9bbf9b; }
+  .nz-row.is-new{ box-shadow:inset 4px 0 0 var(--red); }
+  .nz-row .nz-r1{ display:grid; grid-template-columns:28px 1fr auto 128px; align-items:center; gap:8px; }
+  .nz-row .idx{ text-align:center; font-size:14px; font-weight:800; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .nz-row .cust{ font-size:16px; font-weight:800; color:var(--text-primary); line-height:1.2; }
+  .nz-row .nyusu{ font-size:12px; font-weight:700; color:var(--text-secondary); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .nz-row .cust .bunrui{ display:inline-block; font-size:11px; font-weight:800; color:#fff; background:var(--blue); padding:1px 8px; border-radius:10px; margin-left:6px; vertical-align:middle; }
+  .nz-row .cust .bunrui.arai{ background:#2a9d8f; }
+  .nz-row .cust .bunrui.tsuchi{ background:var(--amber); }
+  .nz-row .cust .bunrui.mup{ background:#556070; }
+  .nz-row .cust .bunrui.cs{ background:#4a3aa7; }
+  .nz-row .cust .bunrui.b-kg{ background:#556070; }
+  .nz-row .new-flag{ display:inline-block; font-size:10px; font-weight:800; color:#fff; background:var(--red); padding:1px 7px; border-radius:9px; margin-left:6px; letter-spacing:.03em; vertical-align:middle; }
+  .nz-status{ appearance:none; cursor:pointer; font-family:inherit; width:100%; border:2px solid transparent; border-radius:20px; padding:8px 6px; font-size:13px; font-weight:800; text-align:center; }
+  .nz-status:active{ transform:scale(0.97); }
+  .nz-status[data-st="mikettei"]{ background:#fff7e6; border-color:#f2c661; color:#9a6a00; }
+  .nz-status[data-st="kakutei"]{ background:#e8f1fd; border-color:#7fb0ec; color:var(--blue-deep); }
+  .nz-status[data-st="sakusei"]{ background:#e7f6e7; border-color:#7ecb7e; color:#1c7d1c; }
+  .nz-row .qc4{ display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .nz-row .qc4 .qi{ background:var(--surface-0); border-radius:8px; padding:5px 5px 6px; text-align:center; line-height:1.15; }
+  .nz-row .qc4 .ql{ display:block; font-size:10px; font-weight:800; color:var(--muted); margin-bottom:2px; }
+  .nz-row .qc4 .cs{ font-size:18px; font-weight:800; font-variant-numeric:tabular-nums; color:var(--text-primary); }
+  .nz-row .qc4 .cs small{ font-size:10px; font-weight:700; color:var(--muted); margin-left:1px; }
+  .nz-row .qc4 .qkg{ display:block; font-size:12px; font-weight:800; color:var(--text-secondary); font-variant-numeric:tabular-nums; margin-top:2px; min-height:14px; }
+  .nz-row .qc4 .qkg small{ font-size:9px; font-weight:700; color:var(--muted); margin-left:1px; }
+  .nz-row .qc4 .prev .qkg{ color:var(--muted); }
+  .nz-day-head .sub b{ font-size:15px; color:var(--text-primary); font-variant-numeric:tabular-nums; margin:0 1px; }
+  .nz-row .qc4 .total .cs{ color:var(--blue-deep); }
+  .nz-row .qc4 .rest .cs{ color:var(--text-primary); }
+  .nz-row .qc4 .rest.done .cs{ color:var(--green); }
+  .nz-row .qc4 input{ width:100%; font-family:inherit; font-size:18px; font-weight:800; text-align:center; padding:3px 2px; border:1px solid var(--grid); border-radius:6px; font-variant-numeric:tabular-nums; }
+  .nz-row .qc4 input.q-made{ color:#1c7d1c; }
+  .nz-row .qc4 .prev-edit-btn{ appearance:none; cursor:pointer; font-family:inherit; font-size:9px; font-weight:700; color:var(--blue); background:none; border:none; padding:3px 0 0; display:block; width:100%; }
+  .nz-row .prev-fix{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px; padding:8px 10px; background:var(--surface-0); border:1px dashed var(--grid); border-radius:8px; font-size:12px; }
+  .nz-row .prev-fix-lbl{ font-weight:700; color:var(--text-secondary); }
+  .nz-row .prev-fix input[type=date]{ font-family:inherit; font-size:12px; padding:4px 6px; border:1px solid var(--grid); border-radius:6px; }
+  .nz-row .prev-fix input[type=number]{ width:70px; font-family:inherit; font-size:13px; padding:4px 6px; border:1px solid var(--grid); border-radius:6px; text-align:right; font-variant-numeric:tabular-nums; }
+  .nz-row .qc4 .prev .cs{ cursor:help; }
+
+  /* ===== 本日荷造りタブ：日付ナビゲーション（既定7日・＋1日・指定日ジャンプ。全PC共有） ===== */
+  .nz-daynav{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  .nz-daynav-label{ font-size:12px; font-weight:700; color:var(--muted); }
+  .nz-daynav-label b{ color:var(--blue-deep); font-size:14px; }
+  .nz-jump-input{ font-family:inherit; font-size:13px; padding:6px 8px; border:1.5px solid var(--grid); border-radius:8px; }
+  .nz-daysec{ margin-bottom:18px; }
+  .nz-daysec:last-child{ margin-bottom:0; }
+  .nz-day-head{ display:flex; align-items:baseline; gap:10px; margin-bottom:8px; padding-bottom:6px; border-bottom:1.5px solid var(--border); }
+  .nz-day-head .d{ font-size:15px; font-weight:800; color:var(--text-primary); }
+  .nz-day-head .d.is-today{ color:var(--blue-deep); }
+  .nz-day-head .sub{ margin-left:auto; font-size:12px; font-weight:700; color:var(--muted); }
+  .nz-day-head .warn{ font-size:12px; font-weight:700; color:var(--red); }
+
+  /* ===== 配置優先テーブル（配置図タブ。力量表と同じ見た目・タップで優先番号を切替） ===== */
+  .haichi-prio-btn{ appearance:none; cursor:pointer; font-family:inherit; font-size:13px; font-weight:800; border:1.5px solid var(--grid); background:#fff; color:var(--text-secondary); width:30px; height:30px; border-radius:8px; }
+  .haichi-prio-btn.p-num{ background:var(--blue); border-color:var(--blue); color:#fff; }
+  .haichi-prio-btn.p-bad{ background:var(--red); border-color:var(--red); color:#fff; }
+  .haichi-prio-btn.p-blank{ background:#fff; border-color:var(--grid); color:var(--muted); }
+
+  /* ===== 生産者タブ（センター電子黒板から移植・簡略版） ===== */
+  .seisan-wrap{ padding:0; }
+  .seisan-head{ display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:14px; }
+  .seisan-head .ttl{ font-size:17px; font-weight:800; color:var(--text-primary); }
+  .seisan-head .seisan-date{ font-size:13px; font-weight:700; color:var(--blue-deep); }
+  .seisan-head .seisan-status{ font-size:12px; font-weight:700; color:var(--muted); }
+  .seisan-head .seisan-total{ margin-left:auto; font-size:14px; font-weight:700; color:var(--text-secondary); }
+  .seisan-head .seisan-total b{ font-size:22px; font-weight:800; color:var(--blue-deep); font-variant-numeric:tabular-nums; margin:0 3px; }
+  .seisan-add{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:var(--surface-1); border:1px solid var(--border); border-radius:12px; padding:12px 16px; margin-bottom:14px; }
+  .seisan-add .lbl{ font-size:13px; font-weight:800; color:var(--text-secondary); }
+  .seisan-input{ font-family:inherit; font-size:15px; padding:8px 11px; border:1px solid var(--grid); border-radius:8px; min-width:200px; }
+  .seisan-ampm-pick{ display:flex; gap:0; }
+  .seisan-ampm-pick .sa-btn{ appearance:none; cursor:pointer; font-family:inherit; font-size:13px; font-weight:800; border:1px solid var(--grid); background:#fff; color:var(--text-secondary); padding:8px 14px; }
+  .seisan-ampm-pick .sa-btn:first-child{ border-radius:8px 0 0 8px; }
+  .seisan-ampm-pick .sa-btn:last-child{ border-radius:0 8px 8px 0; border-left:none; }
+  .seisan-ampm-pick .sa-btn.sel{ background:var(--blue-deep); border-color:var(--blue-deep); color:#fff; }
+  .seisan-btn{ appearance:none; cursor:pointer; font-family:inherit; font-size:13px; font-weight:800; border:none; background:var(--blue); color:#fff; padding:9px 16px; border-radius:20px; }
+  .seisan-btn:active{ transform:scale(0.97); }
+  .seisan-namebtns{ display:flex; gap:8px; flex-wrap:wrap; }
+  .seisan-namebtns .name-btn{ appearance:none; cursor:pointer; font-family:inherit; font-size:14px; font-weight:800; border:1.5px solid var(--blue); background:#fff; color:var(--blue-deep); padding:8px 16px; border-radius:20px; }
+  .seisan-namebtns .name-btn:active{ transform:scale(0.96); background:var(--blue); color:#fff; }
+  .seisan-list{ display:grid; grid-template-columns:repeat(auto-fill, minmax(300px,1fr)); gap:14px; }
+  .seisan-card{ background:var(--surface-1); border:1px solid var(--border); border-radius:14px; padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
+  .seisan-card .top{ display:flex; align-items:center; gap:10px; }
+  .seisan-card .nm{ font-size:17px; font-weight:800; color:var(--text-primary); word-break:break-all; }
+  .seisan-card .del{ margin-left:auto; appearance:none; cursor:pointer; border:none; background:transparent; color:var(--muted); font-size:18px; line-height:1; padding:2px 4px; }
+  .seisan-card .del:hover{ color:var(--red); }
+  .seisan-ampm-toggle{ display:flex; gap:0; margin-left:6px; }
+  .seisan-ampm-toggle .sa2{ appearance:none; cursor:pointer; font-family:inherit; font-size:11px; font-weight:800; border:1px solid var(--grid); background:#fff; color:var(--text-secondary); padding:4px 10px; }
+  .seisan-ampm-toggle .sa2:first-child{ border-radius:8px 0 0 8px; }
+  .seisan-ampm-toggle .sa2:last-child{ border-radius:0 8px 8px 0; border-left:none; }
+  .seisan-ampm-toggle .sa2.sel{ background:var(--blue-deep); border-color:var(--blue-deep); color:#fff; }
+  .seisan-funes-row{ display:flex; align-items:center; gap:8px; background:#eef4fb; border:1px solid var(--border); border-radius:10px; padding:8px 12px; }
+  .seisan-funes-row .fl{ font-size:13px; font-weight:800; color:var(--blue-deep); }
+  .seisan-funes-row .seisan-funes-input{ width:60px; font-family:inherit; font-size:16px; font-weight:800; text-align:right; padding:5px 8px; border:1px solid var(--grid); border-radius:7px; }
+  .seisan-funes-row .fu{ font-size:12px; font-weight:800; color:var(--text-secondary); }
+  .seisan-grid{ display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; }
+  .seisan-grp-h{ grid-column:1/-1; font-size:11px; font-weight:800; color:var(--muted); border-bottom:1px dashed var(--grid); padding-bottom:2px; margin-top:2px; }
+  .seisan-size{ display:flex; align-items:center; gap:6px; }
+  .seisan-size .sz{ font-size:12px; font-weight:800; color:var(--text-secondary); width:44px; text-align:right; }
+  .seisan-size input{ width:52px; font-family:inherit; font-size:15px; font-weight:800; text-align:right; padding:4px 6px; border:1px solid var(--grid); border-radius:6px; }
+  .seisan-size .u{ font-size:11px; font-weight:700; color:var(--muted); }
+  .seisan-size .kg{ font-size:11px; font-weight:800; color:var(--blue-deep); margin-left:auto; }
+  .seisan-card .cardtot{ display:flex; justify-content:flex-end; gap:12px; border-top:1px solid var(--grid); padding-top:8px; font-size:12px; font-weight:700; color:var(--text-secondary); }
+  .seisan-card .cardtot b{ font-size:16px; font-weight:800; color:var(--blue-deep); margin-left:3px; }
+  .seisan-empty{ font-size:13px; color:var(--muted); padding:18px 4px; }
+  .seisan-list:not(:empty) + .seisan-empty{ display:none; }
+  .seisan-hint{ margin-top:16px; font-size:12px; color:var(--muted); line-height:1.6; }
+
+  /* ===== 配置図タブ ===== */
+  .haichi-subtabs{ display:flex; gap:4px; margin-bottom:6px; border-bottom:1px solid var(--border); overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  .haichi-subtabs button{ appearance:none; cursor:pointer; font-family:inherit; font-size:13px; font-weight:800; border:none; background:transparent; color:var(--text-secondary); padding:9px 14px; border-bottom:3px solid transparent; flex:0 0 auto; white-space:nowrap; }
+  .haichi-subtabs button.sel{ color:var(--blue-deep); border-bottom-color:var(--blue-deep); }
+  .haichi-subpanel{ display:none; padding-top:14px; }
+  .haichi-subpanel.show{ display:block; }
+  .haichi-top{ display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:14px; }
+  .haichi-btn{ appearance:none; cursor:pointer; font-family:inherit; font-size:14px; font-weight:800; border:none; background:var(--blue); color:#fff; padding:10px 18px; border-radius:20px; }
+  .haichi-btn:active{ transform:scale(0.97); }
+  .haichi-btn.sub{ background:#fff; color:var(--blue-deep); border:1.5px solid var(--blue); padding:7px 14px; font-size:12px; }
+  .haichi-status{ font-size:12px; font-weight:700; color:var(--muted); }
+  .haichi-section-ttl{ font-size:13px; font-weight:800; color:var(--text-secondary); margin:16px 0 8px; }
+  .haichi-attend{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:6px; }
+  .haichi-attend label{ display:flex; align-items:center; gap:5px; background:var(--surface-1); border:1px solid var(--border); border-radius:16px; padding:6px 12px; font-size:13px; font-weight:700; color:var(--text-secondary); }
+  .haichi-attend label.off{ opacity:0.45; text-decoration:line-through; }
+  .haichi-attend input{ margin:0; }
+  .haichi-add{ display:flex; align-items:center; gap:8px; margin-bottom:14px; }
+  .haichi-add input{ font-family:inherit; font-size:13px; padding:6px 10px; border:1px solid var(--grid); border-radius:8px; min-width:160px; }
+  /* センター電子黒板の配置図と同じ見た目（写真ではなくCSS描画のボード＝center-board/haichi.htmlの
+     .board-photo/.zone-label/.slot-abs/.pool-chipを踏襲。広島は7ゾーン・少人数版） */
+  .haichi-board-wrap{ margin-bottom:14px; max-width:640px; }
+  .haichi-board{ position:relative; width:100%; aspect-ratio:1101/813; background:#e7e7e3; border:3px solid #3a3a3a; border-radius:16px; box-shadow:inset 0 0 0 6px #f4f4f2; }
+  .haichi-zone-label{ position:absolute; transform:translate(-50%,-50%); background:#fff; border:2.5px solid #1c1c1c; border-radius:4px; display:flex; align-items:center; justify-content:center; font-weight:800; text-align:center; white-space:nowrap; font-size:clamp(9px,1.4vw,15px); padding:2px 6px; }
+  .haichi-slot{ position:absolute; transform:translate(-50%,-50%); width:clamp(30px,6vw,50px); height:clamp(30px,6vw,50px); border-radius:50%; border:3px solid var(--red); background:#fff; display:flex; align-items:center; justify-content:center; text-align:center; font-size:clamp(8px,1vw,11px); font-weight:800; color:var(--muted); cursor:pointer; line-height:1.05; padding:1px; }
+  .haichi-slot.filled{ background:var(--blue); border-color:var(--blue); color:#fff; }
+  .haichi-pool-region{ position:absolute; border:1.5px dashed #b7b6ae; border-radius:10px; background:rgba(255,255,255,0.5); }
+  .haichi-pool-region .cap{ position:absolute; top:-11px; left:8px; background:var(--surface-0); font-size:11px; font-weight:800; color:var(--text-secondary); padding:0 6px; }
+  .haichi-pool-region .flow{ position:absolute; inset:14px 6px 6px 6px; display:flex; flex-wrap:wrap; align-content:flex-start; gap:5px; overflow:auto; }
+  .haichi-pool-chip{ background:#fff; border:2px solid #bcbbb4; border-radius:50%; width:clamp(30px,5.6vw,46px); height:clamp(30px,5.6vw,46px); display:flex; align-items:center; justify-content:center; text-align:center; font-size:clamp(8px,1vw,11px); font-weight:700; line-height:1.05; padding:1px; cursor:pointer; }
+  .haichi-pool-chip.sel{ border-color:var(--blue-deep); background:#dcebff; box-shadow:0 0 0 2px var(--blue-deep); }
+  .haichi-skill-hint{ font-size:11px; color:var(--muted); margin:6px 0 10px; }
+  .haichi-skill-tbl{ width:100%; border-collapse:collapse; background:var(--surface-1); border:1px solid var(--border); border-radius:10px; overflow:hidden; font-size:12px; }
+  .haichi-skill-tbl th, .haichi-skill-tbl td{ padding:6px 4px; border-bottom:1px solid var(--border); text-align:center; }
+  .haichi-skill-tbl th{ background:var(--surface-0); color:var(--text-secondary); font-weight:800; font-size:10px; white-space:nowrap; }
+  .haichi-skill-tbl td:first-child, .haichi-skill-tbl th:first-child{ text-align:left; font-weight:800; padding-left:10px; white-space:nowrap; }
+  .haichi-skill-btn{ appearance:none; cursor:pointer; font-family:inherit; font-size:14px; font-weight:800; border:1.5px solid var(--grid); background:#fff; color:var(--text-secondary); width:30px; height:30px; border-radius:8px; }
+  .haichi-skill-btn.v-good{ background:var(--blue); border-color:var(--blue); color:#fff; }
+  .haichi-skill-btn.v-warn{ background:#fff6e6; border-color:var(--amber); color:var(--amber); }
+  .haichi-skill-btn.v-bad{ background:var(--red); border-color:var(--red); color:#fff; }
+
+  /* ===== 圃場（畑）タブ（センター電子黒板の簡易版。圃場名は朝礼ボードから自動・舟数は手入力） ===== */
+  .hojo-card{ background:var(--surface-1); border:1px solid var(--border); border-radius:14px; padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
+  .hojo-card .top{ display:flex; align-items:center; gap:8px; }
+  .hojo-card .dx-badge{ font-size:10px; font-weight:800; color:var(--blue-deep); background:var(--surface-0); border:1px solid var(--grid); border-radius:10px; padding:1px 7px; white-space:nowrap; }
+  .hojo-card .nm{ font-size:16px; font-weight:800; color:var(--text-primary); word-break:break-all; }
+  .hojo-card .del{ margin-left:auto; appearance:none; cursor:pointer; border:none; background:transparent; color:var(--muted); font-size:18px; line-height:1; padding:2px 4px; }
+  .hojo-card .del:hover{ color:var(--red); }
+  .hojo-card .fnrow{ display:flex; align-items:center; gap:10px; }
+  .hojo-card .fval{ font-size:34px; font-weight:800; color:var(--blue-deep); font-variant-numeric:tabular-nums; }
+  .hojo-card .fnrow .u{ font-size:13px; font-weight:700; color:var(--text-secondary); }
+  .hojo-card .fedit{ width:64px; font-family:inherit; font-size:17px; font-weight:800; text-align:right; padding:5px 7px; border:1px solid var(--grid); border-radius:7px; margin-left:auto; }
+  .hojo-card .btns{ display:flex; gap:8px; }
+  .hojo-card .pbtn{ appearance:none; cursor:pointer; font-family:inherit; font-size:13px; font-weight:800; border:1.5px solid var(--blue); background:#fff; color:var(--blue-deep); padding:7px 14px; border-radius:16px; flex:1; }
+  .hojo-card .pbtn:active{ transform:scale(0.96); }
+  .hojo-card .pbtn.minus{ border-color:var(--grid); color:var(--text-secondary); flex:0 0 48px; }
+
+  /* ===== 進捗差分タブ ===== */
+  .sd-head, .sd-row{ display:grid; grid-template-columns:2fr 1fr 1fr 1fr; gap:8px; align-items:center; }
+  .sd-head{ font-size:11px; font-weight:800; color:var(--muted); padding:4px 12px; border-bottom:2px solid var(--grid); }
+  .sd-row{ background:var(--surface-1); border:1px solid var(--border); border-radius:10px; padding:9px 12px; margin-top:6px; font-size:14px; font-weight:700; color:var(--text-primary); }
+  .sd-row .r, .sd-head .r{ text-align:right; font-variant-numeric:tabular-nums; }
+
+  /* ===== 舟数モニター（もう1台の液晶用。圃場＋生産者の“いまの舟数”を遠くからでも読めるように） ===== */
+  .fn-wrap{ padding:6px 4px 10px; }
+  .fn-top{ display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  .fn-big{ border:3px solid var(--text-primary); border-radius:10px; overflow:hidden; }
+  .fn-big .fn-hd{ text-align:center; font-size:16px; font-weight:800; padding:6px 0; border-bottom:3px solid var(--text-primary); }
+  .fn-big .fn-num{ text-align:center; font-size:64px; font-weight:900; font-variant-numeric:tabular-nums; padding:14px 0; line-height:1; }
+  .fn-big.target .fn-hd{ background:#ffc000; } .fn-big.target .fn-num{ background:#ffe699; }
+  .fn-big.now    .fn-hd{ background:#ff7c80; } .fn-big.now    .fn-num{ background:#ffc7ce; }
+  .fn-mid{ display:flex; align-items:center; gap:14px; margin:16px 0 6px; }
+  .fn-mid .fn-bar{ flex:1; height:22px; background:var(--surface-0); border:2px solid var(--text-primary); border-radius:4px; overflow:hidden; }
+  .fn-mid .fn-bar i{ display:block; height:100%; width:0; background:var(--green); transition:width .4s ease; }
+  .fn-mid .fn-bar.over i{ background:var(--blue); }
+  .fn-mid .fn-rest{ font-size:20px; font-weight:900; font-variant-numeric:tabular-nums; color:var(--text-primary); white-space:nowrap; }
+  .fn-mid .fn-rest b{ font-size:30px; margin:0 4px; }
+  .fn-mid .fn-rest.done{ color:var(--green); }
+  .fn-calc{ display:flex; align-items:stretch; justify-content:center; gap:14px; margin-top:14px; flex-wrap:wrap; }
+  .fn-op{ display:flex; align-items:center; font-size:40px; font-weight:900; color:var(--text-primary); line-height:1; padding:0 2px; }
+  .fn-cell{ border:2px solid var(--text-primary); border-radius:8px; overflow:hidden; min-width:180px; flex:1; }
+  .fn-cell .ch{ font-size:14px; font-weight:800; text-align:center; padding:6px 12px; border-bottom:2px solid var(--text-primary); background:var(--surface-0); white-space:nowrap; }
+  .fn-cell .cv{ text-align:center; font-size:40px; font-weight:900; font-variant-numeric:tabular-nums; padding:10px 6px; background:var(--surface-1); }
+  .fn-cell .cv input{ width:100%; box-sizing:border-box; border:none; background:transparent; text-align:center; font:inherit; font-size:inherit; font-weight:900; color:inherit; padding:0; -moz-appearance:textfield; }
+  .fn-cell .cv input::-webkit-outer-spin-button, .fn-cell .cv input::-webkit-inner-spin-button{ -webkit-appearance:none; margin:0; }
+  .fn-cell .cv input:focus{ outline:3px solid var(--blue); border-radius:4px; background:#fff; }
+  .fn-cell.stock .ch{ background:#bdd7ee; }
+  .fn-cell .edit-mark{ display:block; font-size:11px; font-weight:800; color:var(--text-secondary); margin-top:-6px; padding-bottom:6px; text-align:center; background:var(--surface-1); }
+  .fn-foot{ display:flex; align-items:center; gap:14px; margin-top:18px; font-size:12px; color:var(--muted); font-weight:700; flex-wrap:wrap; }
+  .fn-foot .fn-status{ margin-left:auto; }
+  body.kiosk .fn-big .fn-num{ font-size:130px; }
+  body.kiosk .fn-big .fn-hd{ font-size:30px; }
+  body.kiosk .fn-cell .cv{ font-size:56px; }
+  body.kiosk .fn-wrap{ padding:24px 24px; }
+
+  /* ===== ① 2026-10-03〜 スマホ・iPad・PCどれで開いても見やすい大きさに（画面幅で自動調整） ===== */
+  @media (max-width:1024px){
+    .view{ padding:16px; }
+    .stat-card{ min-width:150px; padding:12px 16px; }
+    .stat-card .val{ font-size:28px; }
+    .fn-cell{ min-width:140px; }
+  }
+  @media (max-width:760px){
+    header{ padding:8px 12px; gap:8px; }
+    header h1{ font-size:16px; }
+    header .status{ margin-left:0; width:100%; }
+    nav.tabs{ padding:4px 8px 0; }
+    nav.tabs button{ font-size:13px; padding:9px 10px; }
+    .card{ padding:12px 12px; border-radius:12px; }
+    .stat-row{ gap:10px; }
+    .stat-card{ min-width:calc(50% - 5px); flex:1 1 calc(50% - 5px); padding:10px 12px; }
+    .stat-card .val{ font-size:24px; }
+    .nz-row{ padding:9px 10px; }
+    .nz-row .nz-r1{ grid-template-columns:22px 1fr 104px; }
+    .nz-row .nz-r1 .nyusu{ grid-column:2; grid-row:2; }
+    .nz-row .cust{ font-size:15px; }
+    .nz-row .qc4{ gap:4px; }
+    .nz-row .qc4 .cs, .nz-row .qc4 input{ font-size:16px; }
+    .nz-status{ font-size:12px; padding:7px 4px; }
+    .nz-summary .s .val{ font-size:20px; }
+    .nz-day-head{ flex-wrap:wrap; row-gap:2px; }
+    .nz-day-head .sub{ margin-left:0; width:100%; }
+    .haichi-skill-tbl, table.progress-tbl{ display:block; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    .fn-big .fn-num{ font-size:44px; }
+    .fn-cell .cv{ font-size:30px; }
+    .fn-op{ font-size:28px; }
+    .fn-mid .fn-rest b{ font-size:24px; }
+    .hojo-card .fval{ font-size:28px; }
+    .seisan-head .seisan-total{ margin-left:0; }
+  }
+  @media (max-width:420px){
+    .stat-card{ min-width:100%; flex-basis:100%; }
+    .nz-row .qc4 .ql{ font-size:9px; }
+    .nz-row .qc4 .cs, .nz-row .qc4 input{ font-size:15px; }
+    .nz-row .qc4 .qkg{ font-size:11px; }
+    .fn-cell{ min-width:100%; }
+    .fn-op{ width:100%; justify-content:center; }
+  }
+  @media (max-width:760px){
+    .view{ padding:14px; }
+    .seisan-list{ grid-template-columns:1fr; }
+    .seisan-input{ width:100%; min-width:0; }
+    .fn-top{ grid-template-columns:1fr; gap:12px; }
+    .fn-big .fn-num{ font-size:48px; }
+    .sd-head, .sd-row{ grid-template-columns:1.6fr 1fr 1fr 1fr; font-size:12px; }
+  }
+</style>
+</head>
+<body>
+<button id="fn-kiosk-exit" onclick="fnKiosk(false)">↩ 通常表示に戻す</button>
+<header>
+  <h1>🌾 広島 電子黒板</h1>
+  <div class="clock" id="clock"></div>
+  <div class="status" id="status">起動中…</div>
+</header>
+<nav class="tabs">
+  <button class="tab sel" id="tab-board" onclick="switchView('board')">📊 電子黒板</button>
+  <button class="tab" id="tab-nizukuri" onclick="switchView('nizukuri')">📋 本日荷造り</button>
+  <button class="tab" id="tab-skudiff" onclick="switchView('skudiff')">🔍 進捗差分</button>
+  <button class="tab" id="tab-haichi" onclick="switchView('haichi')">🚧 配置図</button>
+  <button class="tab" id="tab-hojo" onclick="switchView('hojo')">🚜 圃場（畑）</button>
+  <button class="tab" id="tab-seisan" onclick="switchView('seisan')">🧑‍🌾 生産者</button>
+  <button class="tab" id="tab-funes" onclick="switchView('funes')">🚢 舟数モニター</button>
+</nav>
+
+<!-- ===== 電子黒板タブ（ホーム画面：予測・予定／実績／資材アラート） ===== -->
+<div id="view-board" class="view show">
+  <div class="card">
+    <h3>📋 本日の予測・予定 <span class="tag">発注書・シフトより</span></h3>
+    <div class="stat-row" id="main-stats"></div>
+  </div>
+
+  <div class="card">
+    <h3>📊 本日実績（現時点） <span class="tag">実績</span></h3>
+    <div class="stat-row" id="jisseki-stats"></div>
+  </div>
+
+  <div class="board-cols" style="margin-bottom:16px;">
+    <div class="card">
+      <h3>📢 お知らせ <span class="tag">Slack連携</span></h3>
+      <div id="md-news"><div class="news-empty">読み込み中…</div></div>
+    </div>
+    <div class="card">
+      <h3>✅ TODO <span class="tag">広島TODOマスタ＋カレンダー【広島】</span></h3>
+      <div class="todo-tabs"><span class="active">本日</span></div>
+      <div id="todo-list"><div class="todo-empty">読み込み中…</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>🧰 資材の要確認 <span class="tag" id="shizai-alerts-asof">資材管理アプリより</span> <a href="shizai.html" target="_blank" rel="noopener" style="font-size:12px;margin-left:8px;">資材管理アプリを開く ↗</a></h3>
+    <div id="shizai-alerts-box" class="warn-box" style="display:none;"></div>
+    <div class="empty-note" id="shizai-alerts-empty">✅ 資材のアラートはありません。</div>
+  </div>
+
+  <div class="foot-note">※ 数字は発注書スプレッドシート「進捗」「発注書」シートを読み取り専用で表示しているだけです。発注書スプレッドシートには一切書き込みません。</div>
+</div>
+
+<!-- ===== お知らせ履歴モーダル（カードの「過去のお知らせを見る」から開く） ===== -->
+<div id="md-modal" class="md-modal" onclick="if(event.target===this)mdCloseHistory()">
+  <div class="box">
+    <button class="close" onclick="mdCloseHistory()" aria-label="閉じる">×</button>
+    <h4>📢 お知らせ 一覧</h4>
+    <div id="md-modal-list"></div>
+  </div>
+</div>
+
+<!-- ===== 本日荷造りタブ（注文一覧・状態管理・生産ログ。センター電子黒板と同じカード行デザイン） ===== -->
+<div id="view-nizukuri" class="view">
+  <div class="card">
+    <h3>📦 本日荷造り <span class="tag" id="nizukuri-date"></span></h3>
+    <!-- Slackお知らせのうち先頭に【荷造り】が付いた投稿だけ、ここに短い注意文を出す（クリックで全文） -->
+    <div id="nz-notice"></div>
+    <div class="nz-daynav">
+      <button class="nz-btn sub" onclick="nzExtendDay()">＋1日</button>
+      <button class="nz-btn sub" onclick="nzResetDays()">7日に戻す</button>
+      <input type="date" id="nz-jump" class="nz-jump-input">
+      <button class="nz-btn sub" onclick="nzJumpDay()">この日を表示</button>
+      <span class="nz-daynav-label">表示中：<b id="nz-days-label">7</b>日間（全PC共通）</span>
+    </div>
+    <div class="nz-summary">
+      <div class="s done"><div class="lbl">作成済み</div><div class="val" id="nz-done-count">0<small>件</small></div></div>
+      <div class="s pending"><div class="lbl">未確定</div><div class="val" id="nz-pending-count">0<small>件</small></div></div>
+    </div>
+    <div id="nizukuri-days"></div>
+    <div class="empty-note" id="nizukuri-empty" style="display:none;">注文はまだ無いようです（発注書シートに該当日の行が見つからない場合も含む）。</div>
+  </div>
+  <div class="foot-note">状態は発注書の数字の色で自動判定します（赤＝未確定／黒・青＝確定。「自動」の表示）。ボタンを押すと「未確定→確定→作成済み」の順で手で変えられます（発注書の色が変わると自動に戻ります。作成済みはそのまま）。<br>累計＝今日より前に作った分＋前の注文の余り（「うち繰越」）／本日＝今日作った分／のこり＝合計−累計−本日。同じ取引先・区分・入数の注文で作りすぎた分は、納品日の早い注文から順に自動で振り分けます（注文数が増減しても自動で振り分け直し）。<br>
+    表示する日数・指定日は「＋1日」「この日を表示」を押した時点で全PCへ反映されます（30秒ごとに自動で同期）。</div>
+</div>
+
+<!-- ===== 進捗差分タブ ===== -->
+<div id="view-skudiff" class="view">
+  <div class="card">
+    <h3>🔍 進捗差分（取引先ごと・c/s単位） <button class="nz-btn sub" style="margin-left:auto;" onclick="renderSkuDiff()">🔄 更新</button></h3>
+    <div class="empty-note" style="padding:0 0 12px;">発注書「進捗」シートの「荷造数」を取引先ごとに合算した値と、電子黒板の「本日作った分」（本日荷造りタブに表示中の日付・区分違いも取引先で合算。区分がC・Sの注文は対象外）を突き合わせます。単位はどちらもc/s（ケース数）です。</div>
+    <div id="skudiff-match" class="match-msg" style="display:none;">✅ 一致しました！<br>今日もお疲れ様でした</div>
+    <div class="sd-head"><div>取引先</div><div class="r">黒板 本日作った(c/s)</div><div class="r">進捗シート 荷造数(c/s)</div><div class="r">差（黒板−進捗）</div></div>
+    <div id="skudiff-rows"></div>
+    <div class="empty-note" id="skudiff-empty">本日のデータがまだありません。</div>
+  </div>
+</div>
+
+<!-- ===== 生産者タブ ===== -->
+<div id="view-seisan" class="view">
+  <div class="seisan-wrap">
+    <div class="seisan-head">
+      <div class="ttl">🧑‍🌾 生産者　持ち込み量・出来高の記録　<span id="seisan-date-label" class="seisan-date"></span></div>
+      <div class="seisan-status" id="seisan-status"></div>
+      <div class="seisan-total">本日合計　🚢収穫 <b id="seisan-total-hfunes">0</b>舟 ／ C・S以外 <b id="seisan-total-kg">0</b>kg ／ C <b id="seisan-total-c">0</b>kg ／ S <b id="seisan-total-s">0</b>kg　<span style="font-size:11px;color:var(--muted);font-weight:700;">（<b id="seisan-total-funes">0</b> c/s）</span></div>
+    </div>
+    <div class="seisan-add">
+      <span class="lbl">生産者を追加：</span>
+      <input id="seisan-newname" class="seisan-input" type="text" placeholder="生産者名を入力してEnter" onkeydown="if(event.key==='Enter')seisanAdd();">
+      <button class="seisan-btn" onclick="seisanAdd()">＋ 生産者を追加</button>
+      <div class="seisan-ampm-pick">
+        <button type="button" class="sa-btn sel" data-ampm="AM" onclick="seisanPickAmpm('AM')">午前</button>
+        <button type="button" class="sa-btn" data-ampm="PM" onclick="seisanPickAmpm('PM')">午後</button>
+      </div>
+      <div class="seisan-namebtns" id="seisan-namebtns"></div>
+    </div>
+    <div id="seisan-list" class="seisan-list"></div>
+    <div class="seisan-empty" id="seisan-empty">まだ生産者が登録されていません。上の欄に生産者名を入れて「＋ 生産者を追加」を押してください。</div>
+    <div class="seisan-hint">保存先：専用スプレッドシート「【広島】電子黒板データ」内の「生産者記録」シート（発注書スプレッドシートには書き込みません）。</div>
+  </div>
+</div>
+
+<!-- ===== 配置図タブ（センター電子黒板と同じく「配置図／力量表／ゾーン設定」の3サブタブ構成） ===== -->
+<div id="view-haichi" class="view">
+  <div class="haichi-subtabs">
+    <button class="haichi-subtab sel" id="hsub-tab-board" onclick="haichiSwitchSub('board')">📍 配置図</button>
+    <button class="haichi-subtab" id="hsub-tab-skill" onclick="haichiSwitchSub('skill')">📊 力量表</button>
+    <button class="haichi-subtab" id="hsub-tab-zone" onclick="haichiSwitchSub('zone')">⚙ ゾーン設定</button>
+  </div>
+  <span class="haichi-status" id="haichi-status"></span>
+
+  <!-- ----- 📍配置図 ----- -->
+  <div id="hsub-board" class="haichi-subpanel show">
+    <div class="haichi-top">
+      <button class="haichi-btn" onclick="haichiAutoAssign()">🔀 自動配置</button>
+    </div>
+
+    <div class="haichi-section-ttl">本日の出勤者（シフト表の〇が初期値。チェックを外すと欠勤扱い）</div>
+    <div class="haichi-attend" id="haichi-attend"></div>
+    <div class="haichi-add">
+      <input id="haichi-newname" type="text" placeholder="応援の人の名前を入れてEnter" onkeydown="if(event.key==='Enter')haichiAddExtra();">
+      <button class="haichi-btn sub" onclick="haichiAddExtra()">＋ 応援を追加</button>
+    </div>
+
+    <div class="haichi-section-ttl">工程ごとの配置（未配置の人をタップ→空き枠をタップで配置。配置済みをタップで未配置に戻す）</div>
+    <div class="haichi-board-wrap">
+      <div class="haichi-board" id="haichi-board"></div>
+    </div>
+    <div class="seisan-hint">定員・自動配置の優先順は「⚙ ゾーン設定」タブで調整できます。</div>
+  </div>
+
+  <!-- ----- 📊力量表（力量○/△/×・配置優先の番号を同じ場所で編集） ----- -->
+  <div id="hsub-skill" class="haichi-subpanel">
+    <div class="haichi-section-ttl">🎛 力量表（タップで ○→△→×→○ と切り替え。×の工程には自動配置されません）</div>
+    <div id="haichi-skill-wrap"></div>
+    <div class="haichi-skill-hint">保存先：【広島】電子黒板データ内「力量表」シート（このアプリから編集できます）。</div>
+
+    <div class="haichi-section-ttl">🔢 配置優先（タップで空欄→1→2→3→4→5→×→空欄 と切り替え。数字が小さいほど自動配置で先に埋まります。×はそのゾーンに配置しません。空欄は配置できますが優先されず最後に回されます）</div>
+    <div id="haichi-prio-wrap"></div>
+    <div class="haichi-skill-hint">保存先：【広島】電子黒板データ内「配置優先」シート（このアプリから編集できます）。「🔀 自動配置」ボタンは、この優先番号が小さい人から順にゾーンへ配置します。</div>
+  </div>
+
+  <!-- ----- ⚙ゾーン設定（定員・ゾーンを埋める順番） ----- -->
+  <div id="hsub-zone" class="haichi-subpanel">
+    <div class="haichi-section-ttl">⚙ ゾーン設定（定員・ゾーンの優先度。変更するとその場で保存され、配置図と自動配置に反映されます）</div>
+    <div id="haichi-zonecfg-wrap"></div>
+  </div>
+</div>
+
+<!-- ===== 圃場（畑）タブ（圃場名は「【広島】朝礼ボード_データ」から自動・舟数は手入力） ===== -->
+<div id="view-hojo" class="view">
+  <div class="card">
+    <h3>🚜 圃場（畑）から持ってきた舟数 <span class="tag" id="hojo-date-label"></span></h3>
+    <div class="empty-note" id="hojo-status" style="padding:0 0 10px;"></div>
+    <div class="nz-qty-bar"><span class="nz-qty-lbl">本日合計：<b id="hojo-total">0</b> 舟</span></div>
+    <div class="haichi-add" style="margin-top:14px;">
+      <input id="hojo-newname" type="text" placeholder="朝礼ボードに無い圃場だけ入力してEnter（例：185／田中さん）" onkeydown="if(event.key==='Enter')hojoAddField();">
+      <button class="haichi-btn sub" onclick="hojoAddField()">＋ 圃場を追加</button>
+    </div>
+    <div id="hojo-list" class="seisan-list" style="margin-top:14px;"></div>
+    <div class="empty-note" id="hojo-empty">今日の圃場を読み込み中… 「【広島】朝礼ボード_データ」に本日の圃場が登録されると、ここに🔗朝礼の付いた圃場が自動で並びます。無い分だけ上の欄で手動追加できます。</div>
+  </div>
+  <div class="foot-note">🔗朝礼の付いた圃場は「【広島】朝礼ボード_データ」（A列＝日付・B列＝圃場名。読み取り専用）から毎回自動で反映されます。保存先：【広島】電子黒板データ内「圃場舟数」シート。歩留まりの舟数（分母）は、ここでの本日合計と生産者タブの「🚢収穫舟数」の合計を使います（圃場が未入力の日は発注書シートの値を暫定的に使います）。</div>
+</div>
+
+<!-- ===== 舟数モニター（もう1台の液晶用。圃場＋生産者の“いまの舟数”を遠くからでも読めるように） ===== -->
+<div id="view-funes" class="view">
+  <div class="fn-wrap">
+    <div class="fn-top">
+      <div class="fn-big target"><div class="fn-hd">本日目標舟数</div><div class="fn-num"><span id="fn-target">--</span></div></div>
+      <div class="fn-big now"><div class="fn-hd">現在合計舟数</div><div class="fn-num"><span id="fn-now">--</span></div></div>
+    </div>
+    <div class="fn-mid">
+      <div class="fn-bar" id="fn-bar"><i></i></div>
+      <div class="fn-rest" id="fn-rest">のこり <b id="fn-rest-n">--</b> 舟</div>
+    </div>
+    <div class="fn-calc">
+      <div class="fn-cell stock"><div class="ch">📦 前日ストック</div><div class="cv"><input id="fn-prev-input" type="number" min="0" step="1" inputmode="numeric" onchange="fnPrevStockCommit(this)" onkeydown="if(event.key==='Enter')this.blur();"></div><span class="edit-mark" id="fn-prev-mark">発注書の前日ｽﾄｯｸ舟数から自動</span></div>
+      <div class="fn-op">＋</div>
+      <div class="fn-cell hori"><div class="ch">🚜 圃場（畑）</div><div class="cv"><span id="fn-hori">0</span></div><span class="edit-mark">圃場タブから自動</span></div>
+      <div class="fn-op">＋</div>
+      <div class="fn-cell sei"><div class="ch">🧑‍🌾 生産者</div><div class="cv"><span id="fn-sei">0</span></div><span class="edit-mark">生産者タブから自動</span></div>
+    </div>
+    <div class="fn-foot">
+      <button class="haichi-btn sub" onclick="fnKiosk(true)">⛶ 大画面モード（ヘッダーとタブを隠す）</button>
+      <span>本日目標舟数＝本日の荷造り舟数（収穫＋前日ｽﾄｯｸ−本日ｽﾄｯｸ＋生産者）／現在合計舟数＝前日ストック＋圃場＋生産者。前日ストックは数字をタップして直せます（空にすると発注書の値に戻ります）</span>
+      <span class="fn-status" id="fn-status"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+  /* Apps ScriptのWebアプリURL（GASを「新しいデプロイ」で作り直した時だけ差し替える。通常の再デプロイ＝バージョン更新ではURLは変わらない） */
+  const GAS_URL = 'https://script.google.com/macros/s/AKfycbzvyoaRFRlG5LJ30FEoCjwUvhObb6p6jIULlgwWg6sdfTCBF54JbCR5n61Bve7Uktog/exec';
+
+  /* 合言葉（2026-11-27〜）：GASは合言葉が合う時だけ答える。合言葉はこのPCのlocalStorage（hb_pass）にだけ置き、
+     ページやGitHubには書かない。資材管理アプリ（shizai.html）と同じキーなので、どちらかで1回入れれば両方で使える。 */
+  var HB_PASS_KEY = 'hb_pass', hbPassAsked_ = false;
+  function hbPass_(){
+    var p = ''; try{ p = localStorage.getItem(HB_PASS_KEY) || ''; }catch(e){}
+    if(!p && !hbPassAsked_){
+      hbPassAsked_ = true;
+      p = String(prompt('電子黒板の「合言葉」を入れてください（経営管理部から聞いた言葉）') || '').trim();
+      if(p){ try{ localStorage.setItem(HB_PASS_KEY, p); }catch(e){} }
+    }
+    return p;
+  }
+  function hbAuthFail_(d){
+    if(!d || !d.authError || hbPassAsked_) return;
+    try{ localStorage.removeItem(HB_PASS_KEY); }catch(e){}
+    if(hbPass_()) location.reload();   // 入れ直したら読み直す（キャンセルなら次に開くまで聞かない）
+  }
+  function hbWithK_(url){ return url + (url.indexOf('?')>=0?'&':'?') + 'k=' + encodeURIComponent(hbPass_()); }
+
+  function jsonp_(url, cb){
+    var name = 'cb_' + Date.now() + '_' + Math.floor(Math.random()*1e6);
+    url = hbWithK_(url);
+    // GAS応答が12〜15秒前後かかることがあり、12秒だと正常応答なのにタイムアウト扱いになっていたため25秒に延長（2026-09-22）
+    var s = document.createElement('script');
+    // 終わったscriptタグは毎回取り除く（つけっぱなしの黒板で1日に数千個たまらないように）
+    var timer = setTimeout(function(){ if(window[name]){ window[name] = function(){ delete window[name]; }; s.remove(); cb(null, 'timeout'); } }, 25000);
+    window[name] = function(data){ clearTimeout(timer); delete window[name]; s.remove(); hbAuthFail_(data); cb(data, null); };
+    s.src = url + (url.indexOf('?')>=0?'&':'?') + 'callback=' + name;
+    s.onerror = function(){ clearTimeout(timer); delete window[name]; cb(null, 'network'); s.remove(); };
+    document.body.appendChild(s);
+  }
+  function gasGet_(type, params, cb){
+    if(!GAS_URL || GAS_URL.indexOf('http') !== 0){ cb(null, 'GAS_URLが未設定です'); return; }
+    var qs = 'type=' + encodeURIComponent(type);
+    Object.keys(params||{}).forEach(function(k){ qs += '&' + k + '=' + encodeURIComponent(params[k]); });
+    jsonp_(GAS_URL + '?' + qs, cb);
+  }
+  function gasPost_(action, body, cb){
+    if(!GAS_URL || GAS_URL.indexOf('http') !== 0){ cb(null, 'GAS_URLが未設定です'); return; }
+    fetch(hbWithK_(GAS_URL), { method:'POST', body: JSON.stringify(Object.assign({action:action}, body)) })
+      .then(function(r){ return r.json(); })
+      .then(function(d){ hbAuthFail_(d); cb(d, null); })
+      .catch(function(e){ cb(null, String(e)); });
+  }
+
+  function switchView(name){
+    document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('show'); });
+    document.querySelectorAll('nav.tabs .tab').forEach(function(b){ b.classList.remove('sel'); });
+    document.getElementById('view-' + name).classList.add('show');
+    document.getElementById('tab-' + name).classList.add('sel');
+    if(name === 'nizukuri') nzLoadDaysNow_(true);
+    if(name === 'seisan') seisanOnOpen();
+    if(name === 'haichi') haichiOnOpen();
+    if(name === 'hojo') hojoOnOpen();
+    if(name === 'funes') fnOnOpen();
+    // 🔍進捗差分は本日荷造りタブと同じ複数日データ（NZ_DAY_ITEMS）を見るため、こちらを開いた時も
+    // 取得する（本日荷造りタブを一度も開いていなくても正しい値が出るように）。
+    if(name === 'skudiff'){ renderSkuDiff(); nzLoadDaysNow_(true); }
+  }
+
+  function tickClock(){
+    var t = new Date();
+    document.getElementById('clock').textContent = t.toLocaleDateString('ja-JP',{month:'numeric',day:'numeric',weekday:'short'}) + ' ' + ('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2);
+  }
+  setInterval(tickClock, 1000*10); tickClock();
+
+  // ① 2026-10-03〜 大きい画面（大型モニター・テレビ）では全体を自動で拡大する。
+  //   幅1400px以下（ノートPC・iPad・スマホ）は等倍＝CSSの画面幅ごとの調整（@media）だけで合わせる。
+  function hbAutoZoom_(){
+    var w = window.innerWidth || document.documentElement.clientWidth || 0;
+    var z = (w > 1400) ? Math.min(1.6, Math.round(w / 1400 * 20) / 20) : 1;
+    document.body.style.zoom = (z === 1) ? '' : String(z);
+    document.documentElement.style.setProperty('--hb-zoom', String(z));
+  }
+  hbAutoZoom_();
+  window.addEventListener('resize', function(){ clearTimeout(hbAutoZoom_._t); hbAutoZoom_._t = setTimeout(hbAutoZoom_, 150); });
+
+  /* ===== 本日荷造りタブ ===== */
+  var LAST_MAINSTATS = null, LAST_NIZUKURI = null, LAST_SHIFT = null, LAST_HOJO = null, LAST_SEISAN = null, LAST_PROGRESS_BY_CLIENT = {};
+
+  // ⑦-b 表示ウィンドウ（何日分表示・起点日）。センター電子黒板と同じ「＋1日・指定日ジャンプ」（既定7日）。
+  //   本日荷造り状態（注文ごとの状態）とは別物＝GAS側はPropertiesServiceに1個だけ保存し全PC共有する。
+  var NZ_DAYS_WANTED = 7;      // 2026-10-03〜 既定7日（旧3日）
+  var NZ_JUMP_DATE = '';        // 'yyyy-MM-dd' or ''（空＝今日起点）
+  var NZ_VIEW_DIRTY = false;    // このPCで変更したがまだクラウドへ送り切れていない（cloud→localの上書きをガード）
+  var NZ_DAY_ITEMS = [];        // 直近描画分：[{date:'yyyy-MM-dd', data: nizukuriFullの1件}]
+
+  function nzAddDaysISO_(iso, n){
+    var p = String(iso || '').split('-').map(Number);
+    if(p.length !== 3 || !p[0]) return iso;
+    var d = new Date(p[0], p[1] - 1, p[2]);
+    d.setDate(d.getDate() + n);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function nzViewStart_(){ return NZ_JUMP_DATE || todayStr_(); }
+  function nzViewDates_(){
+    var start = nzViewStart_(), out = [];
+    for(var i = 0; i < NZ_DAYS_WANTED; i++) out.push(nzAddDaysISO_(start, i));
+    return out;
+  }
+  function nzDateLabel_(iso){
+    var p = String(iso || '').split('-').map(Number);
+    if(p.length !== 3) return iso || '';
+    var d = new Date(p[0], p[1] - 1, p[2]);
+    var wday = ['日', '月', '火', '水', '木', '金', '土'][d.getDay()];
+    return p[1] + '/' + p[2] + '（' + wday + '）' + (iso === todayStr_() ? ' ・本日' : '');
+  }
+  function nzUpdateDaysLabel_(){
+    var el = document.getElementById('nz-days-label'); if(el) el.textContent = String(NZ_DAYS_WANTED);
+    var j = document.getElementById('nz-jump'); if(j && !NZ_VIEW_DIRTY) j.value = NZ_JUMP_DATE || '';
+  }
+  // 本日荷造り／🔍進捗差分タブが今画面に出ているか（配置図/生産者タブと同様、重い取得はタブを開いている
+  //   時だけ行う。🔍進捗差分も同じ複数日データ(NZ_DAY_ITEMS)を見るため対象に含める）
+  function nzTabActive_(){
+    var v1 = document.getElementById('view-nizukuri');
+    var v2 = document.getElementById('view-skudiff');
+    return !!((v1 && v1.classList.contains('show')) || (v2 && v2.classList.contains('show')));
+  }
+  // 表示ウィンドウぶん（複数日）の注文一覧を取得して描画。タブを開いた時・日数変更/ジャンプ操作の直後・
+  //   タブを開いている間の30秒ごと（下のsetIntervalから）に呼ぶ。
+  // ③ 高速化（2026-10-01）：タブを開いた瞬間は ①このPCに残した前回分 → ②GASの控え（stale=1・約2秒）
+  //   で先に出し、控えが古ければ裏で最新（約12秒）を取り直して入れ替える。
+  function nzDaysLsKey_(){ return 'hb_nzd_' + todayStr_() + '_' + nzViewStart_() + '_' + NZ_DAYS_WANTED; }
+  var _nzLoadSeq = 0;
+  // 2026-10-02〜 入力中・保存直後は一覧を作り直さない（30秒ごとの再描画で、打っている途中の数字や
+  //   まだ保存が届いていない数字が消える／元に戻るのを防ぐ）。次の30秒で改めて描画される。
+  var _nzLastEditAt = 0;
+  function nzMarkEdit_(){ _nzLastEditAt = Date.now(); }
+  function nzRenderBlocked_(reqStartedAt){
+    var a = document.activeElement, wrap = document.getElementById('nizukuri-days');
+    if(a && wrap && wrap.contains(a) && a.tagName === 'INPUT') return true;
+    return _nzLastEditAt && (_nzLastEditAt > reqStartedAt - 8000);
+  }
+  function nzLoadDaysNow_(first){
+    var key = nzDaysLsKey_(), seq = ++_nzLoadSeq, startedAt = Date.now();
+    if(first && !nzRenderBlocked_(startedAt)){
+      try{ var o = JSON.parse(localStorage.getItem(key) || 'null'); if(o && o.days) renderNizukuriDays_(o.days); }catch(e){}
+    }
+    var q = { days: NZ_DAYS_WANTED, date: nzViewStart_() };
+    if(first) q.stale = 1;
+    gasGet_('nizukuriFullDays', q, function(data, err){
+      if(seq !== _nzLoadSeq) return;   // 後から出した取得がある＝この応答は古いので捨てる
+      if(!err && data && data.days){
+        try{ localStorage.setItem(key, JSON.stringify({ at: Date.now(), days: data.days })); }catch(e){}
+        if(!nzRenderBlocked_(startedAt)) renderNizukuriDays_(data.days);
+      }
+      if(first && (err || !data || data._stale)) nzLoadDaysNow_(false);   // 控えが古い／無い → 最新を取り直す
+    });
+  }
+  setInterval(function(){ if(nzTabActive_()) nzLoadDaysNow_(); }, 30000);
+  // クラウドの表示ウィンドウ（他PCの＋1日／指定日ジャンプ）をこのPCへ反映。自分がまだ送信中の変更が
+  //   あるときは上書きしない（centerの「dirtyガード」と同じ考え方＝押した直後に他PCの古い値へ戻らないように）。
+  function nzApplyCloudView_(v){
+    if(!v || NZ_VIEW_DIRTY) return;
+    var dw = Math.max(7, Math.min(14, Number(v.daysWanted) || 7));
+    var jd = v.jumpDate || '';
+    var changed = (dw !== NZ_DAYS_WANTED) || (jd !== NZ_JUMP_DATE);
+    NZ_DAYS_WANTED = dw; NZ_JUMP_DATE = jd;
+    nzUpdateDaysLabel_();
+    if(changed && nzTabActive_()) nzLoadDaysNow_(true);
+  }
+  function nzPushView_(){
+    NZ_VIEW_DIRTY = true;
+    gasPost_('nzViewSave', { daysWanted: NZ_DAYS_WANTED, jumpDate: NZ_JUMP_DATE, by: deviceLabel_() }, function(d, err){
+      NZ_VIEW_DIRTY = false;
+    });
+  }
+  // 「＋1日」：表示日数を1増やす（センターの「先の日を追加」に相当。ユーザー要望どおりボタン名は「＋1日」）
+  function nzExtendDay(){
+    NZ_DAYS_WANTED = Math.min(14, NZ_DAYS_WANTED + 1);
+    nzUpdateDaysLabel_();
+    nzPushView_();
+    nzLoadDaysNow_(true);
+  }
+  // 「7日に戻す」：既定の7日・今日起点に戻す
+  function nzResetDays(){
+    NZ_DAYS_WANTED = 7; NZ_JUMP_DATE = '';
+    nzUpdateDaysLabel_();
+    nzPushView_();
+    nzLoadDaysNow_(true);
+  }
+  // 「この日を表示」：入力した日付を起点に、現在の表示日数ぶんを表示
+  function nzJumpDay(){
+    var j = document.getElementById('nz-jump');
+    if(!j || !j.value) return;
+    NZ_JUMP_DATE = j.value;
+    nzPushView_();
+    nzLoadDaysNow_(true);
+  }
+
+  // 予測・予定カード用の1枚を描画（実績カードと共通の見た目・補足説明文つき）
+  function renderStatCardHtml_(c){
+    if(c.warn) return '<div class="warn-box" style="flex-basis:100%;">' + escHtml_(c.warn) + '</div>';
+    return '<div class="stat-card"><div class="lbl">' + escHtml_(c.lbl) + '</div><div class="val">' + escHtml_(String(c.val)) + (c.u ? '<span class="u">' + escHtml_(c.u) + '</span>' : '') + '</div>' + (c.sub ? '<div class="sub">' + escHtml_(c.sub) + '</div>' : '') + '</div>';
+  }
+
+  // ①本日の荷造り舟数の既定値＝発注書の荷造り舟数＋生産者タブの収穫舟数合計。
+  //   電子黒板のタイル・舟数モニター・終了目標時刻の計算元をこの1つにそろえる。
+  //   発注書の荷造り舟数が未取得の間はnullを返す。
+  //   2026-09-29〜 式を変更（曽我さん指定）：
+  //     本日の荷造り舟数＝収穫舟数＋前日ｽﾄｯｸ舟数−本日ｽﾄｯｸ舟数＋生産者タブの収穫舟数
+  //   発注書側の3項（収穫＋前日ｽﾄｯｸ−本日ｽﾄｯｸ）はGASが nizukuriFunesBase として返す。
+  //   旧GAS（nizukuriFunesBaseを返さない）の間は、従来どおり発注書の荷造り舟数列を使う。
+  function nzDefaultTargetFunes_(){
+    var ms = (LAST_MAINSTATS && !LAST_MAINSTATS.error) ? LAST_MAINSTATS : null;
+    var mstats = (ms && ms.stats) ? ms.stats : {};
+    var seiFune = (LAST_SEISAN && LAST_SEISAN.totalFunes) ? Number(LAST_SEISAN.totalFunes) : 0;
+    if(ms && typeof ms.nizukuriFunesBase === 'number') return ms.nizukuriFunesBase + seiFune;
+    if(!('荷造り舟数' in mstats) || mstats['荷造り舟数'] === '') return null;
+    return (Number(mstats['荷造り舟数']) || 0) + seiFune;
+  }
+  // 前日ｽﾄｯｸ舟数（舟数モニター用）：発注書の前日行の値、または舟数モニターでの当日上書き
+  function fnPrevStock_(){
+    var ms = (LAST_MAINSTATS && !LAST_MAINSTATS.error) ? LAST_MAINSTATS : null;
+    return (ms && typeof ms.prevStock === 'number') ? ms.prevStock : null;
+  }
+
+  // ①②③ 本日の予測・予定（本日出勤人数・荷造り舟数・荷造り予定㎏・終了目標時刻）をまとめて表示
+  function renderMainStats_(){
+    var box = document.getElementById('main-stats');
+    var cards = [];
+
+    // ⑥ 本日出勤人数（DATA_SS_ID内「R◯年◯月」シートより）
+    if(LAST_SHIFT && !LAST_SHIFT.error){
+      cards.push({ lbl: '本日出勤人数', val: LAST_SHIFT.presentCount, u: '人 / ' + LAST_SHIFT.totalCount + '人中', sub: (LAST_SHIFT.source === 'holiday') ? ('会社休みシートで判定：' + (LAST_SHIFT.dayKind || '出勤日')) : 'シフト表の〇の人数' });
+    }
+
+    var mstats = (LAST_MAINSTATS && !LAST_MAINSTATS.error && LAST_MAINSTATS.stats) ? LAST_MAINSTATS.stats : {};
+    // ① 本日の荷造り舟数＝発注書の荷造り舟数（予定）＋生産者タブの収穫舟数合計
+    if('荷造り舟数' in mstats || '収穫舟数' in mstats){
+      var defaultFune = nzDefaultTargetFunes_();
+      var sub = '発注書の荷造り舟数 + 生産者タブの収穫舟数';
+      if(typeof LAST_MAINSTATS.nizukuriFunesBase === 'number'){
+        var seiF = (LAST_SEISAN && LAST_SEISAN.totalFunes) ? Number(LAST_SEISAN.totalFunes) : 0;
+        sub = '収穫' + fnNum_(LAST_MAINSTATS.harvest) + ' ＋ 前日ｽﾄｯｸ' + fnNum_(LAST_MAINSTATS.prevStock) +
+              ' − 本日ｽﾄｯｸ' + fnNum_(LAST_MAINSTATS.todayStock) + ' ＋ 生産者' + fnNum_(seiF);
+      }
+      cards.push({ lbl: '本日の荷造り舟数', val: (defaultFune != null ? defaultFune : '―'), u: '舟', sub: sub });
+    }
+
+    // ② 荷造り予定㎏＝本日の荷造り舟数 × 50㎏（2026-09-29変更・曽我さん指定。旧：本日の注文一覧の合計）
+    var planFune = nzDefaultTargetFunes_();
+    cards.push({ lbl: '荷造り予定㎏', val: (planFune != null ? Math.round(planFune * 50) : '―'), u: 'kg', sub: '本日の荷造り舟数 × 50kg' });
+    if(LAST_NIZUKURI && !LAST_NIZUKURI.error){
+      // ⑦ 終了目標時刻＝本日の荷造り舟数÷（出勤人数×2舟/時）
+      // 出勤人数が0・未取得の時は計算できないだけなので「―」（「厳しい見込み」と誤表示しない）
+      var workers = (LAST_SHIFT && !LAST_SHIFT.error) ? Number(LAST_SHIFT.presentCount) || 0 : 0;
+      var ft = LAST_NIZUKURI.finishTime || ((LAST_NIZUKURI.targetFunes && workers > 0) ? '本日中は厳しい見込み' : '―');
+      cards.push({ lbl: '終了目標時刻', val: ft, sub: '本日の荷造り舟数 ÷（出勤人数×2舟/時）' });
+    }
+
+    box.innerHTML = cards.map(renderStatCardHtml_).join('');
+  }
+
+  // ⑤ 本日の注文一覧（発注書シートより・取引先ごとの数量とkg）
+  // ⑦ 状態(未確定/確定/作成済み)・NEWバッジ・合計/累計/本日/のこりの4段・実績カード（数量変更バーは2026-10-03廃止）
+  //   センター電子黒板と同じカード行デザイン（nz-row/nz-r1/qc4/nz-status）で描画する。
+  function nzStateLabel_(st){ return st === 'kakutei' ? '確定' : (st === 'sakusei' ? '作成済み' : '未確定'); }
+  function nzStateNext_(st){ return st === 'mikettei' ? 'kakutei' : (st === 'kakutei' ? 'sakusei' : 'mikettei'); }
+  function nzStateMark_(st){ return st === 'kakutei' ? '🔵' : (st === 'sakusei' ? '🟢' : '🟡'); }
+  function nzBunruiClass_(kubun){
+    var k = String(kubun || '');
+    if(k.indexOf('洗い') >= 0) return 'arai';
+    if(k.indexOf('土付き') >= 0) return 'tsuchi';
+    if(k === 'Mup') return 'mup';
+    if(/^(C|\d*S)$/.test(k)) return 'cs';
+    return '';
+  }
+  // ⑦-b 表示ウィンドウ（複数日）ぶんの本日荷造りを描画。センター電子黒板の日付セクション表示に相当。
+  // 繰越在庫の基準日（2026-10-03〜）：この日までの生産は「荷造り繰越在庫」シートの在庫に含まれる＝過去分の修正は基準日の翌日から
+  var NZ_OPEN_DATE = '';
+  function renderNizukuriDays_(daysArr){
+    var dates = nzViewDates_();
+    NZ_DAY_ITEMS = (daysArr || []).map(function(d, i){ return { date: dates[i] || (d && d.date) || '', data: d }; });
+    (daysArr || []).forEach(function(d){ if(d && d.openDate) NZ_OPEN_DATE = d.openDate; });
+    nzRenderDayItems_();
+    renderSkuDiff();   // 🔍進捗差分は同じNZ_DAY_ITEMSを見ているので、新しいデータが届くたびに再計算する
+  }
+  function nzRenderDayItems_(){
+    var wrap = document.getElementById('nizukuri-days');
+    var emptyAll = true, done = 0, pending = 0;
+    var html = NZ_DAY_ITEMS.map(function(item){
+      var d = item.data, orders = (d && !d.error && d.orders) ? d.orders : [];
+      if(orders.length) emptyAll = false;
+      orders.forEach(function(o){ if(o.state === 'sakusei') done++; else if(o.state === 'mikettei' || !o.state) pending++; });
+      return nzDaySectionHtml_(item.date, d, orders);
+    }).join('');
+    wrap.innerHTML = html;
+    var empty = document.getElementById('nizukuri-empty'); if(empty) empty.style.display = emptyAll ? 'block' : 'none';
+    var dEl = document.getElementById('nz-done-count'); if(dEl) dEl.innerHTML = done + '<small>件</small>';
+    var pEl = document.getElementById('nz-pending-count'); if(pEl) pEl.innerHTML = pending + '<small>件</small>';
+  }
+  function nzDaySectionHtml_(iso, d, orders){
+    var isToday = iso === todayStr_();
+    var head = '<div class="nz-day-head"><span class="d' + (isToday ? ' is-today' : '') + '">' + escHtml_(nzDateLabel_(iso)) + '</span>' +
+      (d && d.error ? '<span class="warn">' + escHtml_(String(d.error)) + '</span>' : '<span class="sub" data-daykg="' + escAttr_(iso) + '">' + nzDayKgHtml_(orders) + '</span>') +
+      '</div>';
+    if(!orders.length){
+      return '<div class="nz-daysec">' + head + '<div class="empty-note" style="padding:6px 2px 2px;">この日の注文はまだ無いようです。</div></div>';
+    }
+    var rows = orders.map(nzRowHtml_).join('');
+    return '<div class="nz-daysec">' + head + '<div class="nz-rows">' + rows + '</div></div>';
+  }
+  // ① ケース→kg（センター電子黒板と同じく、各欄のc/sの下に小さくkgを出す。kg入力の行は主表示がkgなので出さない）
+  function nzKgOf_(o, cs){ return (o.unit === 'kg') ? (Number(cs) || 0) : (Number(cs) || 0) * (Number(o.nyusu) || 0); }
+  function nzFmtKg_(kg){
+    var v = Math.round((Number(kg) || 0) * 10) / 10;
+    return v.toLocaleString('ja-JP', { maximumFractionDigits: 1 });
+  }
+  function nzKgLine_(o, cs){ return (o.unit === 'kg') ? '' : nzFmtKg_(nzKgOf_(o, cs)) + '<small>kg</small>'; }
+  // 日付見出しの右側：件数／合計kg／のこりkg（のこりは本日欄・累計の入力でその場で書き換える）
+  function nzDayKgHtml_(orders){
+    var total = 0, rest = 0;
+    orders.forEach(function(o){
+      total += nzKgOf_(o, o.qty);
+      rest += Math.max(0, nzKgOf_(o, o.rest));
+    });
+    return orders.length + '件　合計 <b>' + nzFmtKg_(total) + '</b>kg　のこり <b>' + nzFmtKg_(rest) + '</b>kg';
+  }
+  function nzRefreshDayKg_(item){
+    if(!item || !item.data) return;
+    var els = document.querySelectorAll('[data-daykg="' + item.date + '"]');
+    for(var i = 0; i < els.length; i++) els[i].innerHTML = nzDayKgHtml_(item.data.orders || []);
+  }
+  function nzRowHtml_(o, idx){
+    var isKg = o.unit === 'kg';
+    var U = isKg ? 'kg' : 'c/s';
+    var yISO = nzYesterdayISO_();
+    return '<div class="nz-row' + (o.state === 'sakusei' ? ' is-done' : '') + (o.isNew ? ' is-new' : '') + '">' +
+      '<div class="nz-r1">' +
+        '<div class="idx">' + (idx + 1) + '</div>' +
+        '<div class="cust">' + escHtml_(o.cust) + (o.kubun ? '<span class="bunrui ' + nzBunruiClass_(o.kubun) + '">' + escHtml_(o.kubun) + '</span>' : '') + (isKg ? '<span class="bunrui b-kg">kg</span>' : '') + (o.isNew ? '<span class="new-flag">NEW</span>' : '') + '</div>' +
+        '<div class="nyusu">' + (isKg ? '<small>kgで入力</small>' : (o.nyusu ? '入数 ' + escHtml_(String(o.nyusu)) : '<small>入数 —</small>')) + '</div>' +
+        '<button class="nz-status" data-st="' + o.state + '" title="' + escAttr_(nzStateTitle_(o)) + '" onclick="nzStateCycle(\'' + escJsAttr_(o.key) + '\')">' + nzStateMark_(o.state) + ' ' + escHtml_(nzStateLabel_(o.state)) + (o.stateSrc === 'color' ? '<span class="auto">自動</span>' : '') + '</button>' +
+      '</div>' +
+      '<div class="qc4">' +
+        '<div class="qi total"><span class="ql">合計</span><span class="cs">' + escHtml_(String(Math.round(o.qty || 0))) + '<small>' + U + '</small></span><span class="qkg">' + nzKgLine_(o, Math.round(o.qty || 0)) + '</span></div>' +
+        '<div class="qi prev"><span class="ql">累計</span><span class="cs prev-v" title="' + escAttr_(nzPrevTooltipText_(o)) + '">' + escHtml_(String(o.madePrev || 0)) + '<small>' + U + '</small></span><span class="qkg prev-kg">' + nzKgLine_(o, o.madePrev || 0) + '</span>' + nzCarryInHtml_(o) + '<button type="button" class="prev-edit-btn" onclick="nzPrevFixToggle(this)">✎ 直す</button></div>' +
+        '<div class="qi made"><span class="ql">本日</span><input class="q-made" type="number" min="0" step="1" value="' + (o.madeToday || '') + '" data-key="' + escAttr_(o.key) + '"' +
+          ' oninput="nzMadeInput(this)" onchange="nzMadeCommit(this)"><span class="qkg made-kg">' + nzKgLine_(o, o.madeToday || 0) + '</span></div>' +
+        '<div class="qi rest' + (o.rest <= 0 ? ' done' : '') + '"><span class="ql">のこり</span><span class="cs rest-v">' + escHtml_(String(o.rest)) + '<small>' + U + '</small></span><span class="qkg rest-kg">' + nzKgLine_(o, o.rest) + '</span><span class="carry-out">' + nzSurplusHtml_(o) + '</span></div>' +
+      '</div>' +
+      '<div class="prev-fix" style="display:none;">' +
+        '<span class="prev-fix-lbl">過去に作った分を直す：</span>' +
+        '<input type="date" class="q-prev-date" max="' + yISO + '"' + (NZ_OPEN_DATE ? ' min="' + nzAddDaysISO_(NZ_OPEN_DATE, 1) + '"' : '') + ' value="' + yISO + '" data-key="' + escAttr_(o.key) + '" onchange="nzPrevDatePick(this)">' +
+        '<input type="number" class="q-prev-amt" min="0" step="1" placeholder="0" data-key="' + escAttr_(o.key) + '" oninput="nzPrevAmtInput(this)" onchange="nzPrevAmtCommit(this)">' +
+        '<small>' + U + '</small>' +
+      '</div>' +
+    '</div>';
+  }
+  // 「累計」欄のツールチップ：本日以外の生産日ごとの内訳（センター電子黒板の日別内訳表示に相当）
+  function nzPrevTooltipText_(o){
+    var log = o.prodLog || {}, td = todayStr_();
+    var parts = Object.keys(log).filter(function(d){ return d !== td && Number(log[d]) > 0; }).sort().map(function(d){ return d + '：' + log[d]; });
+    var txt = parts.length ? parts.join(' / ') : '内訳なし';
+    if(o.carryIn > 0) txt += '（ほかに前の注文の余りから +' + o.carryIn + '）';
+    return txt;
+  }
+  // ② 繰り越し（2026-10-03〜）：同じ取引先・区分・入数の注文で作りすぎた分は、納品日の早い注文から自動で埋める。
+  //   carryIn＝余りから回ってきた数（累計に含む）／surplus＝この注文に入力したうち注文数を超えた数／
+  //   leftover＝どの注文にも入らない余り（その商品のいちばん先の注文に表示）。計算はGAS側（nzPoolCompute_）。
+  function nzCarryInHtml_(o){
+    return (o.carryIn > 0) ? '<span class="carry-note">うち繰越 +' + escHtml_(String(o.carryIn)) + '</span>' : '';
+  }
+  function nzSurplusHtml_(o){
+    var n = Math.max(Number(o.surplus) || 0, Number(o.leftover) || 0);
+    return (n > 0) ? '<span class="carry-note out">余り ' + escHtml_(String(n)) + ' → 次の注文へ</span>' : '';
+  }
+  // 入力中にその場で「のこり」「余り」を計算し直す（正確な振り分けは保存後の次の読み込みでGASが計算）
+  function nzRecalcRest_(o){
+    var qty = Math.round(o.qty || 0);
+    if(o.pooled){
+      // 累計は注文数まで。超えた分は「余り」として次の注文へ（2026-10-03：累計に注文数以上を入れると1596のように表示されていた）
+      var raw = Math.max(0, (o._prevRaw != null) ? o._prevRaw : (o.madePrev || 0));
+      var prevOver = Math.max(0, raw - qty);
+      o.madePrev = Math.min(qty, raw);
+      var need = qty - o.madePrev;
+      o.rest = Math.max(0, need - (o.madeToday || 0));
+      o.surplus = prevOver + Math.max(0, (o.madeToday || 0) - Math.max(0, need));
+    } else {
+      o.rest = qty - (o.madePrev || 0) - (o.madeToday || 0);
+    }
+  }
+  function nzRefreshSurplus_(row, o){
+    var el = row ? row.querySelector('.carry-out') : null;
+    if(el) el.innerHTML = nzSurplusHtml_(o);
+  }
+  // ⑥ 状態ボタンの説明（発注書の文字色で自動判定しているか、手で変えたか）
+  function nzStateTitle_(o){
+    var c = o.color === 'red' ? '赤（未確定）' : (o.color === 'blue' ? '青（納品済）' : (o.color === 'black' ? '黒（確定）' : ''));
+    if(o.stateSrc === 'color') return '発注書の数字の色＝' + c + 'で自動判定。押すと手で変更できます（発注書の色が変わると自動に戻ります）';
+    if(o.stateSrc === 'manual') return '手で変更した状態' + (c ? '（発注書の色＝' + c + '）' : '') + '。作成済み以外は発注書の色が変わると自動に戻ります';
+    return '押すと「未確定→確定→作成済み」の順で切り替わります';
+  }
+  function nzYesterdayISO_(){ return nzAddDaysISO_(todayStr_(), -1); }
+  // 「累計」欄の✎ボタン：過去の生産日を選んで数量を直接直せるパネルの開閉（センターの`.prev-fix`に相当）
+  function nzPrevFixToggle(btn){
+    var row = btn.closest('.nz-row'); if(!row) return;
+    var panel = row.querySelector('.prev-fix'); if(!panel) return;
+    var show = (panel.style.display === 'none' || panel.style.display === '');
+    panel.style.display = show ? 'flex' : 'none';
+    if(show){ var dateInp = panel.querySelector('.q-prev-date'); if(dateInp) nzPrevDatePick(dateInp); }
+  }
+  // 日付を選ぶと、その日に既に入っている数量を読み込んで表示（同じ日を選べば上書き＝行が増えない）
+  function nzPrevDatePick(dateInp){
+    var key = dateInp.getAttribute('data-key');
+    var item = nzFindItemByKey_(key); if(!item || !item.data) return;
+    var o = (item.data.orders || []).filter(function(x){ return x.key === key; })[0]; if(!o) return;
+    var panel = dateInp.closest('.prev-fix');
+    var amtInp = panel ? panel.querySelector('.q-prev-amt') : null;
+    if(amtInp){ var v = (o.prodLog || {})[dateInp.value]; amtInp.value = (v != null && Number(v) > 0) ? Number(v) : ''; }
+  }
+  // 入力のたびに「累計」「のこり」をその場で書き換える（本日欄の入力と同じ即時反映の考え方）
+  function nzPrevAmtInput(amtInp){
+    var key = amtInp.getAttribute('data-key');
+    var item = nzFindItemByKey_(key); if(!item || !item.data) return;
+    var o = (item.data.orders || []).filter(function(x){ return x.key === key; })[0]; if(!o) return;
+    var panel = amtInp.closest('.prev-fix');
+    var dateInp = panel ? panel.querySelector('.q-prev-date') : null;
+    var d = dateInp ? dateInp.value : ''; if(!d) return;
+    var newVal = Math.max(0, Math.round(Number(amtInp.value) || 0));
+    o.prodLog = o.prodLog || {};
+    var oldVal = Number(o.prodLog[d]) || 0;
+    var delta = newVal - oldVal;
+    if(!delta) return;
+    nzMarkEdit_();
+    o.prodLog[d] = newVal;
+    o._prevRaw = ((o._prevRaw != null) ? o._prevRaw : (o.madePrev || 0)) + delta;   // 入力どおりの累計（注文数を超えうる）
+    o.madePrev = Math.max(0, o._prevRaw);
+    nzRecalcRest_(o);
+    var row = amtInp.closest('.nz-row');
+    nzRefreshSurplus_(row, o);
+    var prevVal = row ? row.querySelector('.prev-v') : null;
+    var restVal = row ? row.querySelector('.rest-v') : null;
+    var restLine = row ? row.querySelector('.qi.rest') : null;
+    var U = o.unit === 'kg' ? 'kg' : 'c/s';
+    if(prevVal){ prevVal.innerHTML = escHtml_(String(o.madePrev)) + '<small>' + U + '</small>'; prevVal.title = nzPrevTooltipText_(o); }
+    if(restVal) restVal.innerHTML = escHtml_(String(o.rest)) + '<small>' + U + '</small>';
+    if(restLine) restLine.classList.toggle('done', o.rest <= 0);
+    nzRefreshRowKg_(row, o);
+    nzRefreshDayKg_(item);
+  }
+  function nzRefreshRowKg_(row, o){
+    if(!row) return;
+    var set = function(sel, cs){ var el = row.querySelector(sel); if(el) el.innerHTML = nzKgLine_(o, cs); };
+    set('.prev-kg', o.madePrev || 0);
+    set('.made-kg', o.madeToday || 0);
+    set('.rest-kg', o.rest);
+  }
+  var nzPrevSaveTimers = {};
+  function nzPrevAmtCommit(amtInp){
+    var key = amtInp.getAttribute('data-key');
+    var panel = amtInp.closest('.prev-fix');
+    var dateInp = panel ? panel.querySelector('.q-prev-date') : null;
+    var d = dateInp ? dateInp.value : ''; if(!d) return;
+    var item = nzFindItemByKey_(key); if(!item || !item.data) return;
+    var o = (item.data.orders || []).filter(function(x){ return x.key === key; })[0]; if(!o) return;
+    var cases = Math.max(0, Math.round(Number(amtInp.value) || 0));
+    var tkey = key + '|' + d;
+    if(nzPrevSaveTimers[tkey]) clearTimeout(nzPrevSaveTimers[tkey]);
+    nzPrevSaveTimers[tkey] = setTimeout(function(){
+      gasPost_('nizukuriMadeSave', {
+        date: item.date, prodDate: d, cust: o.cust, kubun: o.kubun || '',
+        nyusu: o.nyusu || 0, cases: cases, by: deviceLabel_()
+      }, function(dres, err){});   // 余りの振り分け（次の注文の「うち繰越」）は30秒ごとの読み直しでGASの計算が反映される
+    }, 500);
+  }
+  // 表示中の日付セクションから、キー（date|取引先|区分|入数）の日付部分で該当セクションを引く
+  function nzFindItemByKey_(key){
+    var dateStr = String(key || '').split('|')[0];
+    for(var i = 0; i < NZ_DAY_ITEMS.length; i++){ if(NZ_DAY_ITEMS[i].date === dateStr) return NZ_DAY_ITEMS[i]; }
+    return null;
+  }
+  function nzMadeInput(el){
+    var key = el.getAttribute('data-key');
+    var item = nzFindItemByKey_(key); if(!item || !item.data) return;
+    var o = (item.data.orders || []).filter(function(x){ return x.key === key; })[0];
+    if(!o) return;
+    var cases = Math.max(0, Math.round(Number(el.value) || 0));
+    nzMarkEdit_();
+    o.madeToday = cases;
+    o.prodLog = o.prodLog || {}; o.prodLog[todayStr_()] = cases;
+    if(o.unit !== 'kg' && !o.isCS) NZ_LOCAL_MADE[o.key] = { v: cases, at: Date.now() };   // 一致確認タイル・進捗差分へ即反映
+    nzRecalcRest_(o);
+    var row = el.closest('.nz-row');
+    nzRefreshSurplus_(row, o);
+    var restLine = row ? row.querySelector('.qi.rest') : null;
+    var restVal = row ? row.querySelector('.rest-v') : null;
+    if(restLine) restLine.classList.toggle('done', o.rest <= 0);
+    if(restVal) restVal.innerHTML = escHtml_(String(o.rest)) + '<small>' + (o.unit === 'kg' ? 'kg' : 'c/s') + '</small>';
+    nzRefreshRowKg_(row, o);
+    nzRefreshDayKg_(item);
+    renderSkuDiff();   // ホームの一致確認タイル・🔍進捗差分もその場で更新
+  }
+  function nzMadeCommit(el){
+    var key = el.getAttribute('data-key');
+    var item = nzFindItemByKey_(key); if(!item || !item.data) return;
+    var o = (item.data.orders || []).filter(function(x){ return x.key === key; })[0];
+    if(!o) return;
+    nzPushMade_(item.date, o);
+  }
+  var nzMadeSaveTimers = {};
+  function nzPushMade_(date, o){
+    var key = o.key;
+    if(nzMadeSaveTimers[key]) clearTimeout(nzMadeSaveTimers[key]);
+    nzMadeSaveTimers[key] = setTimeout(function(){
+      // prodDate（生産日）は常に実際の今日＝入力した時点のカレンダー日（＝todayStr_()）。
+      // date（納品日・注文行の日付）と混同すると、明日以降の注文を前倒しで作った分が
+      // 「本日作った分」として拾われず、進捗差分にも反映されない不具合になる（2026-09-22修正）。
+      gasPost_('nizukuriMadeSave', {
+        date: date, prodDate: todayStr_(), cust: o.cust, kubun: o.kubun || '',
+        nyusu: o.nyusu || 0, cases: o.madeToday || 0, by: deviceLabel_()
+      }, function(d, err){});
+    }, 900);
+  }
+  function nzStateCycle(key){
+    var item = nzFindItemByKey_(key); if(!item || !item.data) return;
+    var o = (item.data.orders || []).filter(function(x){ return x.key === key; })[0];
+    if(!o) return;
+    o.state = nzStateNext_(o.state);
+    o.stateSrc = 'manual';
+    nzMarkEdit_();
+    nzRenderDayItems_();
+    nzPushDayState_(item, o.key, o.state, o.colorState || '');
+  }
+  // 2026-10-02〜 状態は「押した注文だけ」を送る差分方式（GAS側でマージ）。
+  //   以前は画面に持っている古い一覧で、その日の状態を丸ごと上書きしていたため、
+  //   別画面・別PCで直前に変えた内容が戻ってしまっていた。
+  //   ⑥ 2026-10-03〜 colorPatch＝押した時点の発注書の色による状態（赤→未確定／黒・青→確定）も一緒に送る。
+  //   GASは「同じ色のあいだだけ手動を優先、色が変わったら色の状態に戻す」（作成済みは常に手動優先）。
+  var nzDayStateSaveTimers = {}, nzDayStatePatch = {}, nzDayColorPatch = {};
+  function nzPushDayState_(item, key, state, colorState){
+    var date = item.date;
+    nzDayStatePatch[date] = nzDayStatePatch[date] || {};
+    nzDayStatePatch[date][key] = state || 'mikettei';
+    nzDayColorPatch[date] = nzDayColorPatch[date] || {};
+    nzDayColorPatch[date][key] = colorState || '';
+    if(nzDayStateSaveTimers[date]) clearTimeout(nzDayStateSaveTimers[date]);
+    nzDayStateSaveTimers[date] = setTimeout(function(){
+      var patch = nzDayStatePatch[date] || {}, cpatch = nzDayColorPatch[date] || {};
+      delete nzDayStatePatch[date]; delete nzDayColorPatch[date]; delete nzDayStateSaveTimers[date];
+      gasPost_('nizukuriStateSave', { date: date, statusPatch: patch, colorPatch: cpatch, by: deviceLabel_() }, function(d, err){});
+    }, 500);
+  }
+  function renderJissekiStats_(data){
+    var box = document.getElementById('jisseki-stats'); if(!box) return;
+    var cards = [
+      { lbl:'歩留まり', val: (data.budomari != null ? (Math.round(data.budomari * 10) / 10) : '―'), u:'kg/舟', sub: '本日作った分の合計㎏ ÷ 舟数（圃場＋生産者の合計）' },
+      { lbl:'加工率', val: (data.kakouRitsu != null ? (Math.round(data.kakouRitsu * 10) / 10) : '―'), u:'%', sub: '区分C・Sの割合（発注書「進捗」シートのCS率）' }
+    ];
+    // 発注書「進捗」との一致確認タイル（センター電子黒板と同じく、ホーム画面にも常時出す）。
+    // 中身は🔍進捗差分タブと同じ computeClientDiff_() の結果＝2画面で判定がズレない。
+    box.innerHTML = cards.map(renderStatCardHtml_).join('') +
+      '<div class="stat-card match-card"><div class="lbl">発注書「進捗」との一致確認</div>' +
+      '<div class="mm" id="j-match-msg">確認中…</div></div>';
+    renderMatchTile_();
+  }
+
+  // ホーム画面の一致確認タイル。🔍進捗差分タブの表示（#skudiff-match）と同じ条件で判定する：
+  //   ・何か1件でも動きがある（0対0＝まだ何も入力していないだけ、を「一致」と祝わないためのガード）
+  //   ・かつ全取引先の差が0.5未満
+  function renderMatchTile_(){
+    var el = document.getElementById('j-match-msg');
+    if(!el) return;
+    var rows = computeClientDiff_();
+    var hasActivity = rows.some(function(r){ return r.made > 0 || r.order > 0; });
+    if(!rows.length || !hasActivity){
+      el.className = 'mm';
+      el.textContent = '本日のデータがまだありません';
+      return;
+    }
+    var ng = rows.filter(function(r){ return Math.abs(r.diff) >= 0.5; });
+    if(!ng.length){
+      el.className = 'mm ok';
+      el.innerHTML = '✅ 一致しました！<br>今日もお疲れ様でした';
+    }else{
+      el.className = 'mm bad';
+      var names = ng.slice(0, 3).map(function(r){ return escHtml_(r.cust) + (r.diff > 0 ? '+' : '') + r.diff; });
+      el.innerHTML = '⚠️ ' + names.join('・') + (ng.length > 3 ? ' 他' + (ng.length - 3) + '件' : '') + '<br>要確認';
+    }
+  }
+
+  // ④⑤ 資材の要確認アラート。資材管理アプリ本体が計算した「要対応」一覧（published）を優先して出す
+  //   （2026-09-29〜。資材アプリの画面上部の赤い帯と同じ内容）。まだ一度も届いていない時だけ、
+  //   従来のしきい値方式の簡易チェック（alerts）を出す。
+  function renderShizaiAlerts_(data){
+    var box = document.getElementById('shizai-alerts-box');
+    var empty = document.getElementById('shizai-alerts-empty');
+    var asof = document.getElementById('shizai-alerts-asof');
+    var pub = data && data.published;
+    if(pub && Array.isArray(pub.items)){
+      if(asof){
+        var stale = pub.asOf && pub.asOf < todayStr_();
+        asof.textContent = '資材管理アプリ ' + String(pub.at || '').slice(5).replace('-', '/') + ' 時点' + (stale ? '（今日はまだ資材アプリが開かれていません）' : '');
+        asof.style.background = stale ? '#fff4e0' : '';
+      }
+      if(!pub.items.length){ box.style.display = 'none'; empty.style.display = 'block'; return; }
+      empty.style.display = 'none';
+      box.style.display = 'block';
+      box.innerHTML = pub.items.map(function(it){ return escHtml_(it.text); }).join('<br>');
+      return;
+    }
+    if(asof) asof.textContent = '資材管理アプリより（簡易チェック）';
+    if(!data || data.error || !data.alerts || !data.alerts.length){
+      box.style.display = 'none'; empty.style.display = 'block';
+      return;
+    }
+    empty.style.display = 'none';
+    box.style.display = 'block';
+    box.innerHTML = data.alerts.map(function(a){
+      return '⚠ ' + escHtml_(a.name) + '：残り' + escHtml_(String(a.actual)) + escHtml_(a.unit || '') + '（しきい値' + escHtml_(String(a.thresholdQty)) + escHtml_(a.unit || '') + '以下）';
+    }).join('<br>');
+  }
+
+  /* ===== ⑭ 起動を速くする仕掛け（2026-09-24。「開くのが遅い」対策） =====
+     これまでは画面を開いてから bundle（実測16〜17秒）が返るまで、ずっと「--」のままだった。
+     ① 前回受け取った bundle を localStorage に残しておき、開いた瞬間にそれで描画する（体感0秒）。
+     ② そのうえで GAS へ取りに行く。初回だけ maxAge を大きめ（600秒）にして、GAS側の
+        キャッシュがあればそのまま返してもらう＝作り直しを待たない（1.5〜2秒で本物に入れ替わる）。
+     ③ 以後の30秒ポーリングは既定の鮮度（60秒）で取りに行くので、数字は従来どおり最新に保たれる。 */
+  var BUNDLE_LS_KEY = 'hb_bundle_' + todayStr_();
+  function bundleSaveLocal_(d){
+    try{
+      // 重いもの（注文明細）は本日荷造りタブが別途取り直すので、ホーム表示に要るものだけ残す
+      localStorage.setItem(BUNDLE_LS_KEY, JSON.stringify({ at: Date.now(), d: d }));
+    }catch(e){}
+  }
+  function bundleLoadLocal_(){
+    try{
+      var o = JSON.parse(localStorage.getItem(BUNDLE_LS_KEY) || 'null');
+      if(!o || !o.d) return null;
+      if(Date.now() - Number(o.at || 0) > 12 * 60 * 60 * 1000) return null;   // 半日より古ければ捨てる
+      return o;
+    }catch(e){ return null; }
+  }
+  // 起動直後：保存しておいた前回の内容で先に描く（通信を待たない）
+  function bundlePaintFromLocal_(){
+    var o = bundleLoadLocal_();
+    if(!o) return false;
+    try{ applyBundle_(o.d); }catch(e){ return false; }
+    var st = document.getElementById('status');
+    if(st) st.textContent = '⏳ 前回の内容を表示中（最新を取得しています）…';
+    return true;
+  }
+
+  var _bundleFirstLoad = true;
+  function loadBundle_(){
+    var st = document.getElementById('status');
+    if(st && !/前回の内容/.test(st.textContent || '')) st.textContent = '読み込み中…';
+    // 初回だけ「多少古くてもいいので今すぐ返して」＝GAS側で作り直しを待たない。
+    // 2回目以降（30秒ポーリング）は180秒。誰かが保存したらGAS側でキャッシュが捨てられるので、
+    // 入力内容は180秒を待たず次のポーリングで全PCへ反映される（この値が効くのは
+    // 「誰も何も触っていない時に、わざわざ作り直すか」だけ）。
+    // ③ 2026-10-01〜初回は stale=1＝誰かが入力した直後でもGASの控えを約2秒で返してもらい、
+    //   控えが古かった（_stale）ときだけ、すぐ裏で最新を取り直す（従来は入力直後に開くと9秒待ちだった）。
+    var first = _bundleFirstLoad;
+    var q = { date: todayStr_(), maxAge: (first ? 600 : 180) };
+    if(first) q.stale = 1;
+    _bundleFirstLoad = false;
+    gasGet_('bundle', q, function(data, err){
+      if(err || !data){ document.getElementById('status').textContent = '🟡 通信エラー：' + (err || ''); if(first) loadBundle_(); return; }
+      applyBundle_(data);
+      bundleSaveLocal_(data);
+      var age = Number(data._ageSec || 0);
+      document.getElementById('status').textContent = (data._stale ? '⏳ ' : '🟢 ') + '最終更新 ' + new Date().toLocaleTimeString('ja-JP')
+        + (data._stale ? '（最新を取得しています…）' : (age > 90 ? '（データは' + Math.round(age / 60) + '分前の内容）' : ''));
+      if(first && data._stale) loadBundle_();
+    });
+  }
+  // 前日以前の控え（hb_bundle_／hb_nzd_）を掃除
+  (function(){
+    try{
+      var td = todayStr_(), del = [];
+      for(var i = 0; i < localStorage.length; i++){
+        var k = localStorage.key(i) || '';
+        if((/^hb_bundle_/.test(k) && k !== BUNDLE_LS_KEY) || (/^hb_nzd_/.test(k) && k.indexOf('hb_nzd_' + td + '_') !== 0)) del.push(k);
+      }
+      del.forEach(function(k){ localStorage.removeItem(k); });
+    }catch(e){}
+  })();
+
+  function applyBundle_(data){
+      if(data.mainStats) LAST_MAINSTATS = data.mainStats;
+      if(data.shift)     LAST_SHIFT = data.shift;
+      if(data.hojo)      LAST_HOJO = data.hojo;
+      if(data.seisan)    LAST_SEISAN = data.seisan;
+      if(data.progressByClient) LAST_PROGRESS_BY_CLIENT = data.progressByClient.byClient || {};
+      // 電子黒板ホームタブ（📊）の実績カード・一致確認は常に"今日"のデータを使う（表示ウィンドウの影響を受けない）
+      if(data.nizukuri){
+        LAST_NIZUKURI = data.nizukuri;
+        var dtag = document.getElementById('nizukuri-date'); if(dtag) dtag.textContent = '本日 ' + (data.nizukuri.date || '');
+        renderJissekiStats_(LAST_NIZUKURI);
+      }
+      // ⑦-b 他PCで「＋1日」「この日を表示」を押した結果（表示ウィンドウ）をこのPCへ同期。
+      //   注文データ自体（重い）は本日荷造りタブを開いている時だけ別途nzLoadDaysNow_で取得する。
+      if(data.nzView) nzApplyCloudView_(data.nzView);
+      if(data.todo) todoApply_(data.todo);   // ⑫ TODOリスト（他PCのチェックもここで同期）
+      renderMainStats_();
+      if(data.shizaiAlerts) renderShizaiAlerts_(data.shizaiAlerts);
+      renderSkuDiff();
+      fnRender();
+  }
+  function todayStr_(){ var t=new Date(); return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); }
+  function deviceLabel_(){ try{ return (navigator.platform||'PC')+'/'+(screen.width||'')+'x'+(screen.height||''); }catch(e){ return 'PC'; } }
+  function escHtml_(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function escAttr_(s){ return escHtml_(s); }
+  // onclick="f('…')" の中に埋め込む文字列用：JSの文字列として壊れないよう \ と ' を先にエスケープしてからHTML属性用に変換
+  function escJsAttr_(s){ return escHtml_(String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,'\\n')); }
+
+  bundlePaintFromLocal_();   // ⑭ まず前回の内容で即描画（通信を待たずに画面が出る）
+  loadBundle_();
+  setInterval(loadBundle_, 30000);
+
+  /* ===== ⑬ 📢 お知らせ（Slack連携・広島チャンネル。センター電子黒板のMD部お知らせと同じ形） =====
+     GAS `?type=news` が Slackの広島チャンネルの直近14日分を返す（GAS側で60秒キャッシュ）。
+     投稿の先頭に【荷造り】を付けると、本日荷造りタブにも短い注意文（#nz-notice）が出る。
+     スクリプトプロパティ（SLACK_BOT_TOKEN / SLACK_CHANNEL_ID）が未設定のあいだは
+     案内文を出すだけで、他の機能には一切影響しない。 */
+  var MD_NEWS = [];
+  var MD_NEWS_ERR = '';
+  function mdDate_(p){ return String(p).slice(5).replace('-', '/'); }   // 2026-09-24 → 09/24
+  function mdItemHtml_(n, today){
+    var isNew = (n.posted === today);
+    return '<div class="meta">' +
+        '<span class="from">' + escHtml_(n.from || 'お知らせ') + '</span>' +
+        '<span class="date">' + escHtml_(mdDate_(n.posted)) + (n.time ? (' ' + escHtml_(n.time)) : '') + '</span>' +
+        (n.nizukuri ? '<span class="nz-badge">📦荷造り</span>' : '') +
+        (isNew ? '<span class="new-badge">NEW</span>' : '') +
+      '</div>' +
+      '<div class="body">' + escHtml_(n.body) + '</div>';
+  }
+  function mdRenderNews_(){
+    var wrap = document.getElementById('md-news');
+    if(wrap){
+      var today = todayStr_();
+      if(!MD_NEWS.length){
+        var note;
+        if(!MD_NEWS_ERR){
+          note = '現在お知らせはありません';
+        }else if(MD_NEWS_ERR.indexOf('type を') >= 0){
+          // GASがまだ古いバージョン（?type=news を知らない）＝再デプロイ待ち
+          note = 'お知らせ機能は準備中です（GASの再デプロイ待ち）';
+        }else if(MD_NEWS_ERR.indexOf('SLACK_') >= 0){
+          note = 'Slack連携がまだ設定されていません（GASのスクリプトプロパティに SLACK_BOT_TOKEN / SLACK_CHANNEL_ID を登録してください）';
+        }else{
+          note = '現在お知らせを取得できません（' + escHtml_(MD_NEWS_ERR) + '）';
+        }
+        wrap.innerHTML = '<div class="news-empty">' + note + '</div>';
+      }else{
+        var html = MD_NEWS.slice(0, 6).map(function(n){ return '<div class="news-item">' + mdItemHtml_(n, today) + '</div>'; }).join('');
+        html += '<div class="news-more"><button onclick="mdOpenHistory()">🔍 過去のお知らせを見る（最大' + Math.min(MD_NEWS.length, 10) + '件）</button></div>';
+        wrap.innerHTML = html;
+      }
+    }
+    mdRenderNzNotice_();
+  }
+  function mdOpenHistory(){
+    var box = document.getElementById('md-modal-list');
+    if(box){
+      var today = todayStr_();
+      box.innerHTML = MD_NEWS.length
+        ? MD_NEWS.slice(0, 10).map(function(n){ return '<div class="news-item">' + mdItemHtml_(n, today) + '</div>'; }).join('')
+        : '<div class="news-empty">お知らせはありません</div>';
+    }
+    var m = document.getElementById('md-modal'); if(m) m.classList.add('show');
+  }
+  function mdCloseHistory(){ var m = document.getElementById('md-modal'); if(m) m.classList.remove('show'); }
+  // 本日荷造りタブの注意文（【荷造り】タグ付きだけ・省略表示。クリックで全文）
+  function mdRenderNzNotice_(){
+    var box = document.getElementById('nz-notice');
+    if(!box) return;
+    var list = MD_NEWS.filter(function(n){ return n.nizukuri; });
+    if(!list.length){ box.innerHTML = ''; return; }
+    box.innerHTML = list.slice(0, 4).map(function(n){
+      var short = n.body.length > 46 ? (n.body.slice(0, 46) + '…') : n.body;
+      return '<div class="nz-alert" onclick="mdOpenHistory()" title="クリックで全文">' +
+        '<span class="ic">⚠️</span>' +
+        '<span class="tx"><span class="who">' + escHtml_(n.from || 'お知らせ') + 'さん</span>：' + escHtml_(short) + '</span>' +
+      '</div>';
+    }).join('');
+  }
+  function mdLoadNews_(){
+    gasGet_('news', {}, function(d, err){
+      if(err || !d){ return; }   // 通信エラー時は前回表示のまま（お知らせで画面を壊さない）
+      MD_NEWS = (d && Array.isArray(d.items)) ? d.items : [];
+      MD_NEWS_ERR = (d && d.error) ? String(d.error) : '';
+      try{ localStorage.setItem('hb_news', JSON.stringify({ at: Date.now(), items: MD_NEWS, err: MD_NEWS_ERR })); }catch(e){}
+      mdRenderNews_();
+    });
+  }
+  // 起動直後は前回のお知らせで即描画（bundleと同じ考え方）→ そのあと最新を取りに行く
+  (function(){
+    try{
+      var o = JSON.parse(localStorage.getItem('hb_news') || 'null');
+      if(o && Array.isArray(o.items) && (Date.now() - Number(o.at || 0)) < 12 * 60 * 60 * 1000){
+        MD_NEWS = o.items; MD_NEWS_ERR = o.err || '';
+      }
+    }catch(e){}
+    mdRenderNews_();
+  })();
+  mdLoadNews_();
+  setInterval(mdLoadNews_, 60000);
+
+  /* ===== ⑫ ✅ TODOリスト（センター電子黒板と同じ仕組み） =====
+     「【広島】電子黒板データ」の『広島TODOマスタ』シート（A=業務／B=頻度）に行を足すだけで
+     ここに出る（GAS再デプロイ不要）。チェックはその場で見た目が変わり、GASの『TODO履歴』へ
+     1行追記される（上書きしない＝誰がいつ押したかが残る）。状態は履歴の最新行から組み立てる。 */
+  // ※起動直後に前回のbundleで先に描画した内容（bundlePaintFromLocal_）を消さないよう、既に値があれば引き継ぐ
+  var TODO_MASTER = TODO_MASTER || [];             // 本日出すぶんだけ（GAS側が頻度で絞り込んで返す）
+  var TODO_MASTER_COUNT = TODO_MASTER_COUNT || 0;  // マスタの総件数（「本日は該当なし」と「マスタが空」を区別するため）
+  var TODO_STATE  = TODO_STATE || {};
+  var _todoLoaded = _todoLoaded || false;          // 一度でもGAS（またはbundleの控え）から受け取ったか
+  var _todoPending = 0;   // 送信中の件数（>0の間はbundleからの状態上書きを止める＝自分の操作を潰さない）
+  function todoLocalKey_(){ return 'hb_todo_' + todayStr_(); }
+  function todoLoadLocal_(){ try{ TODO_STATE = JSON.parse(localStorage.getItem(todoLocalKey_()) || '{}') || {}; }catch(e){ TODO_STATE = {}; } }
+  function todoSaveLocal_(){ try{ localStorage.setItem(todoLocalKey_(), JSON.stringify(TODO_STATE)); }catch(e){} }
+  function todoRender_(){
+    var box = document.getElementById('todo-list');
+    if(!box) return;
+    // ⑭ 起動直後、localStorageのbundleで先に描画する経路からも呼ばれる（var宣言より前に走りうる）ので
+    //    未初期化でも落ちないようにしておく
+    if(!TODO_MASTER) TODO_MASTER = [];
+    if(!TODO_STATE)  TODO_STATE = {};
+    if(!TODO_MASTER.length){
+      if(!_todoLoaded){ box.innerHTML = '<div class="todo-empty">TODOを読み込み中…</div>'; return; }
+      // マスタ自体が空なのか、マスタはあるが「本日は該当なし」なのかを区別して出す
+      box.innerHTML = TODO_MASTER_COUNT
+        ? '<div class="todo-empty">本日やるTODOはありません。<br><span style="font-size:11px;">（「広島TODOマスタ」の頻度欄から、その日に出すものだけを表示しています）</span></div>'
+        : '<div class="todo-empty">TODOがまだ登録されていません。<br>「【広島】電子黒板データ」スプレッドシートの<b>「広島TODOマスタ」</b>シートに、A列＝業務／B列＝頻度（毎日・毎週月曜日・第4月曜日・毎月25日 など）を書き足すとここに出ます。</div>';
+      return;
+    }
+    box.innerHTML = '';
+    TODO_MASTER.forEach(function(it){
+      var row = document.createElement('div');
+      row.className = 'todo-item' + (TODO_STATE[it.task] ? ' done' : '');
+      var b = document.createElement('div'); b.className = 'box';
+      var s = document.createElement('span'); s.className = 'todo-task'; s.textContent = it.task;
+      var f = document.createElement('span'); f.className = 'todo-freq'; f.textContent = it.freq || '';
+      row.appendChild(b); row.appendChild(s); row.appendChild(f);
+      row.addEventListener('click', function(){ todoToggle_(it.task, it.freq); });
+      box.appendChild(row);
+    });
+  }
+  function todoToggle_(task, freq){
+    var next = !TODO_STATE[task];
+    if(next) TODO_STATE[task] = true; else delete TODO_STATE[task];
+    todoSaveLocal_(); todoRender_();
+    _todoPending++;
+    gasPost_('todoLog', { date: todayStr_(), task: task, freq: freq, checked: next, by: deviceLabel_() }, function(){
+      _todoPending = Math.max(0, _todoPending - 1);
+    });
+  }
+  function todoApply_(d){
+    if(!d || d.error) return;
+    _todoLoaded = true;
+    if(Array.isArray(d.items)) TODO_MASTER = d.items;
+    if(typeof d.masterCount === 'number') TODO_MASTER_COUNT = d.masterCount;
+    if(d.state && !_todoPending){ TODO_STATE = d.state; todoSaveLocal_(); }
+    todoRender_();
+  }
+  todoLoadLocal_(); todoRender_();
+  // 起動直後の1回だけ個別に取りに行く（bundleが返るより先にTODOを出すため。以後はbundleが面倒を見る）
+  gasGet_('todoMaster', { date: todayStr_() }, function(d){ if(d) todoApply_(d); });
+
+  /* ===== 生産者タブ（センター電子黒板の生産者タブを簡略移植） ===== */
+  var SEISAN = { date:'', list:[] };
+  var SEISAN_AMPM = 'AM';
+  var SEISAN_NAMES = ['樋ノ口'];   // 分かっている生産者名（他は自由入力で追加できる）
+  var SEISAN_SIZES = [
+    { grp:'洗い', kg:3.34, label:'3.34㎏', cat:'main' },
+    { grp:'洗い', kg:2,    label:'2㎏',   cat:'main' },
+    { grp:'洗い', kg:5,    label:'5㎏',   cat:'main' },
+    { grp:'洗い', kg:10,   label:'10㎏',  cat:'main' },
+    { grp:'洗い', key:'洗い半端|1', label:'半端', kg:1, kgDirect:true, cat:'main' },
+    { grp:'土',   kg:2,    label:'2㎏',   cat:'main' },
+    { grp:'土',   kg:5,    label:'5㎏',   cat:'main' },
+    { grp:'土',   kg:10,   label:'10㎏',  cat:'main' },
+    { grp:'土',   key:'土半端|1', label:'半端', kg:1, kgDirect:true, cat:'main' },
+    { grp:'CS', label:'C', key:'C|1', kg:1, kgDirect:true, cat:'C' },
+    { grp:'CS', label:'S', key:'S|1', kg:1, kgDirect:true, cat:'S' }
+  ];
+  function seisanSizeKey(s){ return s.key || (s.grp + '|' + s.kg); }
+  function seisanTodayStr(){ return todayStr_(); }
+  function seisanLocalKey(){ return 'hb_seisan_' + SEISAN.date; }
+  function seisanLoadLocal(){ try{ var o=JSON.parse(localStorage.getItem(seisanLocalKey())); if(o&&Array.isArray(o.list)) SEISAN.list=o.list; }catch(e){} }
+  function seisanSaveLocal(){ try{ localStorage.setItem(seisanLocalKey(), JSON.stringify({list:SEISAN.list})); }catch(e){} }
+  function seisanSetStatus(txt,color){ var e=document.getElementById('seisan-status'); if(e){ e.textContent=txt; e.style.color=color||'var(--muted)'; } }
+  function seisanFmtKg(n){ return (Math.round(n*10)/10).toLocaleString('ja-JP'); }
+
+  var seisanInited=false;
+  function seisanInit(){
+    if(seisanInited) return; seisanInited=true;
+    SEISAN.date = seisanTodayStr();
+    var lbl=document.getElementById('seisan-date-label'); if(lbl) lbl.textContent='（'+SEISAN.date+'）';
+    seisanRenderNameBtns();
+    seisanLoadLocal();
+    seisanLoadLive();
+  }
+  function seisanOnOpen(){ seisanInit(); seisanRollDate_(); seisanRender(); }
+
+  function seisanRenderNameBtns(){
+    var box=document.getElementById('seisan-namebtns'); if(!box) return;
+    box.innerHTML='';
+    SEISAN_NAMES.forEach(function(nm){
+      var b=document.createElement('button'); b.type='button'; b.className='name-btn'; b.textContent=nm;
+      b.onclick=function(){ seisanAddName(nm); };
+      box.appendChild(b);
+    });
+  }
+  function seisanAddName(nm){
+    for(var j=0;j<SEISAN.list.length;j++){
+      if(SEISAN.list[j].name===nm && SEISAN.list[j].ampm===SEISAN_AMPM){
+        seisanSetStatus('「'+nm+'（'+(SEISAN_AMPM==='PM'?'午後':'午前')+'）」は既に登録済みです','#a76a00');
+        return;
+      }
+    }
+    SEISAN.list.push({ name:nm, ampm:SEISAN_AMPM, rows:{} });
+    seisanDirtyMark_(SEISAN_AMPM, nm);
+    seisanRender(); seisanPushSave();
+  }
+  function seisanPickAmpm(v){
+    SEISAN_AMPM = (v==='PM'?'PM':'AM');
+    document.querySelectorAll('.seisan-ampm-pick .sa-btn').forEach(function(b){ b.classList.toggle('sel', b.getAttribute('data-ampm')===SEISAN_AMPM); });
+  }
+  function seisanAdd(){
+    var inp=document.getElementById('seisan-newname'); if(!inp) return;
+    var nm=(inp.value||'').trim(); if(!nm) return;
+    SEISAN.list.push({ name:nm, ampm:SEISAN_AMPM, rows:{} });
+    seisanDirtyMark_(SEISAN_AMPM, nm);
+    inp.value=''; inp.focus();
+    seisanRender(); seisanPushSave();
+  }
+  function seisanFunesOf(p){ var s=0; SEISAN_SIZES.forEach(function(sz){ if(sz.kgDirect) return; s += Number(p.rows[seisanSizeKey(sz)])||0; }); return s; }
+  function seisanKgSplit(p){
+    var o={ main:0, C:0, S:0 };
+    SEISAN_SIZES.forEach(function(sz){
+      var v=Number(p.rows[seisanSizeKey(sz)])||0; if(!v) return;
+      var kg = sz.kgDirect ? v : v*sz.kg;
+      if(sz.cat==='C') o.C+=kg; else if(sz.cat==='S') o.S+=kg; else o.main+=kg;
+    });
+    return o;
+  }
+  function seisanKgOf(p){ var o=seisanKgSplit(p); return o.main+o.C+o.S; }
+  function seisanDel(i){
+    var p=SEISAN.list[i]; if(p) seisanDirtyMark_(p.ampm, p.name);
+    SEISAN.list.splice(i,1);
+    seisanRender(); seisanPushSave();
+  }
+  function seisanSetCell(i, key, val){
+    var p=SEISAN.list[i]; if(!p) return;
+    var n=Number(val)||0;
+    if(n>0) p.rows[key]=n; else delete p.rows[key];
+    seisanDirtyMark_(p.ampm, p.name);
+    seisanRenderTotals();
+    seisanPushSave();
+  }
+  function seisanSetFunes(i, val){
+    var p=SEISAN.list[i]; if(!p) return;
+    p.funes = Number(val)||0;
+    seisanDirtyMark_(p.ampm, p.name);
+    seisanRenderTotals(); seisanSyncHome_();
+    seisanPushSave();
+  }
+  function seisanSetAmpm(i, v){
+    var p=SEISAN.list[i]; if(!p) return;
+    var nx=(v==='PM'?'PM':'AM');
+    for(var j=0;j<SEISAN.list.length;j++){ if(j!==i && SEISAN.list[j].name===p.name && SEISAN.list[j].ampm===nx){ seisanSetStatus('「'+p.name+'（'+(nx==='PM'?'午後':'午前')+'）」は既に登録済みです','#a76a00'); return; } }
+    seisanDirtyMark_(p.ampm, p.name); seisanDirtyMark_(nx, p.name);
+    p.ampm=nx; seisanRender(); seisanPushSave();
+  }
+  function seisanTotalFunes(){ var s=0; (SEISAN.list||[]).forEach(function(p){ s+=Number(p.funes)||0; }); return s; }
+
+  function seisanRenderTotals(){
+    var Tmain=0,Tc=0,Ts=0,Tcs=0;
+    SEISAN.list.forEach(function(p){ var o=seisanKgSplit(p); Tmain+=o.main; Tc+=o.C; Ts+=o.S; Tcs+=seisanFunesOf(p); });
+    function set(id,v){ var e=document.getElementById(id); if(e) e.textContent=v; }
+    set('seisan-total-kg', seisanFmtKg(Tmain));
+    set('seisan-total-c',  seisanFmtKg(Tc));
+    set('seisan-total-s',  seisanFmtKg(Ts));
+    set('seisan-total-funes', Tcs.toLocaleString('ja-JP'));
+    set('seisan-total-hfunes', seisanTotalFunes().toLocaleString('ja-JP'));
+  }
+
+  function seisanRender(){
+    var wrap=document.getElementById('seisan-list'); if(!wrap) return;
+    var html='';
+    SEISAN.list.forEach(function(p,i){
+      html+='<div class="seisan-card">';
+      html+='<div class="top"><span class="nm">'+escHtml_(p.name)+'</span>'+
+        '<span class="seisan-ampm-toggle">'+
+          '<button type="button" class="sa2'+(p.ampm==='AM'?' sel':'')+'" data-ampm="AM" onclick="seisanSetAmpm('+i+',\'AM\')">午前</button>'+
+          '<button type="button" class="sa2'+(p.ampm==='PM'?' sel':'')+'" data-ampm="PM" onclick="seisanSetAmpm('+i+',\'PM\')">午後</button>'+
+        '</span>'+
+        '<button class="del" onclick="seisanDel('+i+')">✕</button></div>';
+      html+='<div class="seisan-funes-row"><span class="fl">🚢 収穫舟数</span>'+
+        '<input class="seisan-funes-input" type="number" min="0" step="1" inputmode="numeric" value="'+(Number(p.funes)||'')+'" onchange="seisanSetFunes('+i+',this.value)" placeholder="0"><span class="fu">舟</span></div>';
+      html+='<div class="seisan-grid">';
+      var lastGrp=null;
+      SEISAN_SIZES.forEach(function(sz){
+        if(sz.grp!==lastGrp){ html+='<div class="seisan-grp-h">'+(sz.grp==='土'?'土付き':(sz.grp==='CS'?'C・S（㎏で直接入力）':sz.grp))+'</div>'; lastGrp=sz.grp; }
+        var key=seisanSizeKey(sz); var f=Number(p.rows[key])||0;
+        html+='<div class="seisan-size"><span class="sz">'+sz.label+'</span>'+
+              '<input type="number" min="0" step="any" value="'+(f||'')+'" onchange="seisanSetCell('+i+',\''+key+'\',this.value)"><span class="u">'+(sz.kgDirect?'㎏':'c/s')+'</span>'+
+              '<span class="kg">'+(f && !sz.kgDirect ? seisanFmtKg(f*sz.kg)+'kg' : '')+'</span></div>';
+      });
+      html+='</div>';
+      var _sp=seisanKgSplit(p);
+      html+='<div class="cardtot">c/s <b>'+seisanFunesOf(p)+'</b>　合計 <b>'+seisanFmtKg(_sp.main)+'</b>kg ／ C <b>'+seisanFmtKg(_sp.C)+'</b>kg ／ S <b>'+seisanFmtKg(_sp.S)+'</b>kg</div>';
+      html+='</div>';
+    });
+    wrap.innerHTML=html;
+    seisanRenderTotals();
+    var empty=document.getElementById('seisan-empty'); if(empty) empty.style.display=SEISAN.list.length?'none':'block';
+  }
+
+  // 2026-10-02〜 変更した生産者（時間帯|名前）だけを送る差分保存＋30秒ごとの読み直し＋日付またぎ対応。
+  //   以前は開いた時の一覧でその日を丸ごと上書きしていたため、別PCの入力が消えることがあった。
+  var _seisanDirty=false, _seisanDirtyKeys={}, _seisanInflight=0;
+  function seisanDirtyMark_(ampm, name){ _seisanDirtyKeys[((ampm==='PM')?'PM':'AM')+'|'+String(name||'').trim()]=true; }
+  function seisanHasPending_(){ return _seisanDirty || _seisanInflight>0 || Object.keys(_seisanDirtyKeys).length>0; }
+  // ホーム・舟数モニターの「生産者」＝収穫舟数の合計を、保存を待たずにその場で反映
+  function seisanSyncHome_(){
+    if(SEISAN.date !== todayStr_()) return;
+    LAST_SEISAN = Object.assign({}, LAST_SEISAN || {}, { date: SEISAN.date, totalFunes: seisanTotalFunes() });
+    try{ renderMainStats_(); fnRender(); }catch(e){}
+  }
+  function seisanApplyLive_(data){
+    if(!data || data.error || data.date!==SEISAN.date) return false;
+    SEISAN.list = data.list || [];
+    seisanSaveLocal();
+    var a=document.activeElement, wrap=document.getElementById('seisan-list');
+    if(!(a && wrap && wrap.contains(a))) seisanRender();   // 入力中のカードは作り直さない
+    seisanSyncHome_();
+    var t=new Date(); seisanSetStatus('🟢 保存済み '+('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2),'var(--green)');
+    return true;
+  }
+  function seisanLoadLive(silent){
+    if(!GAS_URL || GAS_URL.indexOf('http')!==0){ seisanSetStatus('ローカル保存のみ（GAS_URL未設定）','var(--muted)'); seisanRender(); return; }
+    if(!silent) seisanSetStatus('読み込み中…','var(--muted)');
+    var reqDate = SEISAN.date;
+    gasGet_('seisanGet', { date: reqDate }, function(data, err){
+      if(reqDate !== SEISAN.date) return;
+      if(silent){ if(!err && !seisanHasPending_()) seisanApplyLive_(data); return; }
+      if(seisanHasPending_()) return;   // 読み込み中に入力された＝そちらの保存を優先
+      if(err || !seisanApplyLive_(data)){
+        if(SEISAN.list && SEISAN.list.length){
+          SEISAN.list.forEach(function(p){ seisanDirtyMark_(p.ampm, p.name); });   // ローカルにしか無い入力を送る
+          seisanSetStatus('🟢 接続OK（ローカル入力分を保存中…）','var(--green)'); seisanRender(); seisanPushSave();
+        }
+        else { seisanSetStatus(err ? ('🟡 通信失敗（ローカル表示）') : '🟢 保存先に接続OK', err?'#a76a00':'var(--green)'); seisanRender(); }
+      }
+    });
+  }
+  var seisanSaveTimer=null;
+  function seisanPushSave(){
+    seisanSaveLocal();
+    if(!GAS_URL || GAS_URL.indexOf('http')!==0){ seisanSetStatus('ローカル保存のみ（GAS_URL未設定）','var(--muted)'); return; }
+    if(seisanSaveTimer) clearTimeout(seisanSaveTimer);
+    _seisanDirty=true;
+    seisanSetStatus('保存中…','var(--muted)');
+    seisanSaveTimer=setTimeout(function(){
+      seisanSaveTimer=null;
+      var keys=Object.keys(_seisanDirtyKeys); _seisanDirtyKeys={}; _seisanDirty=false;
+      if(!keys.length) return;
+      var date=SEISAN.date;
+      var list=SEISAN.list.filter(function(p){ return keys.indexOf(((p.ampm==='PM')?'PM':'AM')+'|'+String(p.name||'').trim())>=0; });
+      _seisanInflight++;
+      gasPost_('seisanSave', { date:date, keys:keys, list:list }, function(d, err){
+        _seisanInflight=Math.max(0,_seisanInflight-1);
+        if(d && d.ok){
+          var t=new Date(); seisanSetStatus('🟢 保存済み '+('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2),'var(--green)');
+          // 他PCの入力も含めたその日の全員分が返ってくる（新GAS）。まだ送っていない変更が無ければ画面を揃える
+          if(d.list && d.date===SEISAN.date && !seisanHasPending_()) seisanApplyLive_({ date:d.date, list:d.list });
+        }
+        else {
+          keys.forEach(function(k){ _seisanDirtyKeys[k]=true; });   // 次の保存でもう一度送る
+          seisanSetStatus('🟡 保存エラー（ローカルには保持）','#a76a00');
+        }
+      });
+    }, 700);
+  }
+  // 日付が変わっていたら今日の分に切り替える（開きっぱなしで翌朝入力して前日に保存される、を防ぐ）
+  function seisanRollDate_(){
+    if(!seisanInited) return false;
+    var td=seisanTodayStr(); if(SEISAN.date===td) return false;
+    SEISAN.date=td; SEISAN.list=[]; _seisanDirtyKeys={}; _seisanDirty=false;
+    var lbl=document.getElementById('seisan-date-label'); if(lbl) lbl.textContent='（'+SEISAN.date+'）';
+    seisanLoadLocal(); seisanRender(); seisanLoadLive();
+    return true;
+  }
+  setInterval(function(){
+    if(!seisanInited) return;
+    if(seisanRollDate_()) return;
+    var v=document.getElementById('view-seisan');
+    if(v && v.classList.contains('show') && !seisanHasPending_()) seisanLoadLive(true);
+  }, 30000);
+
+  /* ===== 配置図タブ =====
+     乱数タイブレーク・増員枠2パスなど、センターの配置図が持つ複雑な仕組みは実装しない
+     （広島は7ゾーンの小規模運用）。自動配置はゾーン優先度→配置優先番号の順で並べ、力量表の×は除外する。 */
+  var HAICHI = null;
+  var haichiAddingZone = null;
+
+  function haichiOnOpen(){ haichiLoadLive(); }
+  // センター電子黒板と同じ「配置図／力量表／ゾーン設定」の3サブタブ切替
+  function haichiSwitchSub(name){
+    document.querySelectorAll('.haichi-subpanel').forEach(function(p){ p.classList.remove('show'); });
+    document.querySelectorAll('.haichi-subtabs button').forEach(function(b){ b.classList.remove('sel'); });
+    var panel = document.getElementById('hsub-' + name); if(panel) panel.classList.add('show');
+    var tab = document.getElementById('hsub-tab-' + name); if(tab) tab.classList.add('sel');
+  }
+
+  function haichiLoadLive(){
+    var el = document.getElementById('haichi-status');
+    if(el) el.textContent = '読み込み中…';
+    gasGet_('haichiGet', {}, function(data, err){
+      if(err || !data || data.error){ if(el) el.textContent = '🟡 通信エラー：' + (err || (data && data.error) || ''); return; }
+      haichiApply_(data);
+      haichiRender();
+      if(el) el.textContent = '🟢 最終更新 ' + new Date().toLocaleTimeString('ja-JP');
+    });
+  }
+  function haichiApply_(data){
+    HAICHI = data;
+    if(!HAICHI.assignment) HAICHI.assignment = {};
+    if(!HAICHI.absentOverride) HAICHI.absentOverride = [];
+    if(!HAICHI.extra) HAICHI.extra = [];
+    if(!HAICHI.skills) HAICHI.skills = {};
+    if(!HAICHI.prio) HAICHI.prio = {};
+    if(!HAICHI.zones) HAICHI.zones = [];
+    if(!HAICHI.workers) HAICHI.workers = [];
+  }
+
+  // 出勤者一覧（シフト由来＋応援）。チェックを外した人は除く
+  function haichiRoster_(){
+    if(!HAICHI) return [];
+    var out = [];
+    HAICHI.workers.forEach(function(w){
+      if(!w.present) return;
+      var overridden = HAICHI.absentOverride.indexOf(w.name) >= 0;
+      out.push({ name: w.name, source: 'shift', checked: !overridden });
+    });
+    HAICHI.extra.forEach(function(nm){ out.push({ name: nm, source: 'extra', checked: true }); });
+    return out;
+  }
+  function haichiAttendingNames_(){ return haichiRoster_().filter(function(r){ return r.checked; }).map(function(r){ return r.name; }); }
+  function haichiIsAssignedAnywhere_(name){
+    var a = HAICHI.assignment;
+    return Object.keys(a).some(function(z){ return (a[z] || []).indexOf(name) >= 0; });
+  }
+  function haichiRemoveFromAllZones_(name){
+    var a = HAICHI.assignment;
+    Object.keys(a).forEach(function(z){ a[z] = (a[z] || []).filter(function(n){ return n !== name; }); });
+  }
+  // ⑨ そのゾーンに配置してよいか（力量表の×・配置優先の×のどちらかがあれば不可）
+  function haichiCanPlace_(name, zoneId){
+    var sk = HAICHI.skills[name]; var skV = sk ? sk[zoneId] : '○';
+    if(skV === '×') return false;
+    var pr = HAICHI.prio[name]; var prV = pr ? pr[zoneId] : '';
+    if(prV === '×') return false;
+    return true;
+  }
+  // ⑨ 配置優先の優先番号（数字が小さいほど先。空欄＝配置はできるが優先されず最後に回す＝Infinity）
+  function haichiPrioNum_(name, zoneId){
+    var pr = HAICHI.prio[name]; var v = pr ? pr[zoneId] : '';
+    var n = parseInt(v, 10);
+    return (!isNaN(n) && n > 0) ? n : Infinity;
+  }
+  function haichiUnassignedCandidates_(zoneId){
+    return haichiAttendingNames_().filter(function(nm){
+      if(haichiIsAssignedAnywhere_(nm)) return false;
+      return haichiCanPlace_(nm, zoneId);
+    });
+  }
+
+  function haichiToggleAttend(name, source, checked){
+    if(!HAICHI) return;
+    if(source === 'extra'){
+      if(!checked){ HAICHI.extra = HAICHI.extra.filter(function(n){ return n !== name; }); haichiRemoveFromAllZones_(name); }
+    } else {
+      if(checked){ HAICHI.absentOverride = HAICHI.absentOverride.filter(function(n){ return n !== name; }); }
+      else { if(HAICHI.absentOverride.indexOf(name) < 0) HAICHI.absentOverride.push(name); haichiRemoveFromAllZones_(name); }
+    }
+    haichiRender(); haichiPushSave();
+  }
+  function haichiAddExtra(){
+    if(!HAICHI) return;
+    var inp = document.getElementById('haichi-newname'); if(!inp) return;
+    var nm = (inp.value || '').trim(); if(!nm) return;
+    if(HAICHI.extra.indexOf(nm) < 0) HAICHI.extra.push(nm);
+    inp.value = ''; inp.focus();
+    haichiRender(); haichiPushSave();
+  }
+
+  function haichiZoneChipMenu(zoneId, name){
+    if(!window.confirm(name + 'さんを未配置に戻しますか？')) return;
+    HAICHI.assignment[zoneId] = (HAICHI.assignment[zoneId] || []).filter(function(n){ return n !== name; });
+    haichiRender(); haichiPushSave();
+  }
+  // 未配置の人をタップして選択→空き枠をタップで配置（センターのドラッグ&ドロップの代わりに2タップ方式）
+  var haichiSelectedPerson = null;
+  function haichiPoolChipClick(name){
+    haichiSelectedPerson = (haichiSelectedPerson === name) ? null : name;
+    haichiRenderBoard_();
+  }
+  function haichiSlotClick(zoneId, filledName){
+    if(filledName){ haichiZoneChipMenu(zoneId, filledName); return; }
+    if(!haichiSelectedPerson){
+      var el = document.getElementById('haichi-status');
+      if(el) el.textContent = '先に未配置（下の丸）の人をタップしてから、空き枠をタップしてください';
+      return;
+    }
+    if(!haichiCanPlace_(haichiSelectedPerson, zoneId)){ window.alert(haichiSelectedPerson + 'さんはこのゾーンに配置できません（力量表または配置優先で×）'); return; }
+    HAICHI.assignment[zoneId] = HAICHI.assignment[zoneId] || [];
+    HAICHI.assignment[zoneId].push(haichiSelectedPerson);
+    haichiSelectedPerson = null;
+    haichiRender(); haichiPushSave();
+  }
+
+  // ⑨⑩ ゾーンは「⚙ ゾーン設定」の優先度（小さいほど先に埋める）順に処理し、各ゾーンでは配置優先の
+  //   番号（小さいほど先）で候補者を並べて定員まで詰める。番号が同じ・どちらも未設定の場合は出勤者
+  //   一覧の並び順のまま（安定ソート。乱数タイブレークはしない簡易版）。
+  function haichiAutoAssign(){
+    if(!HAICHI) return;
+    var zones = HAICHI.zones.slice().sort(function(a, b){ return (a.priority || 99) - (b.priority || 99); });
+    var assignment = {}; zones.forEach(function(z){ assignment[z.id] = []; });
+    var placed = {};
+    var attending = haichiAttendingNames_();
+    zones.forEach(function(z){
+      var room = z.capacity - assignment[z.id].length;
+      if(room <= 0) return;
+      var cands = attending.filter(function(nm){ return !placed[nm] && haichiCanPlace_(nm, z.id); });
+      cands.sort(function(a, b){ return haichiPrioNum_(a, z.id) - haichiPrioNum_(b, z.id); });
+      cands.slice(0, room).forEach(function(nm){ assignment[z.id].push(nm); placed[nm] = true; });
+    });
+    HAICHI.assignment = assignment;
+    haichiAddingZone = null;
+    haichiRender(); haichiPushSave();
+  }
+
+  // センターの haichi.html（center-board/haichi.html の `let ZONES`）と同じ床面レイアウトの座標を
+  // 流用（真空投入/真空箱入れ/ピロー投入/ピロー箱入れの4ゾーンは無いので、その分は空きスペースのまま）。
+  // 各ゾーンの丸（スロット）の数は「配置設定」シートの定員ぶんだけ表示する。
+  var HAICHI_ZONE_LAYOUT = {
+    nagashi:   { labelPos:{left:12, top:84}, slots:[{left:3,top:80},{left:3,top:89}] },
+    conveyor:  { labelPos:{left:52, top:82}, slots:[{left:34,top:71},{left:34,top:93},{left:46,top:71},{left:46,top:93},{left:58,top:71},{left:58,top:93},{left:64,top:71},{left:64,top:93}] },
+    shiwake:   { labelPos:{left:84, top:68}, slots:[{left:84,top:76},{left:84,top:87}] },
+    shiwake_h: { labelPos:{left:76, top:62}, slots:[{left:75,top:76},{left:75,top:87}] },
+    hakoire:   { labelPos:{left:96, top:68}, slots:[{left:96,top:76},{left:96,top:87},{left:96,top:62}] },
+    pallet:    { labelPos:{left:82, top:8},  slots:[{left:79,top:17.5},{left:88,top:17.5}] },
+    hakoori:   { labelPos:{left:52, top:8},  slots:[{left:47,top:16.5},{left:57,top:16.5}] }
+  };
+  var HAICHI_POOL_REGION = { left:2, top:2, width:33, height:60 };
+
+  function haichiRender(){
+    if(!HAICHI) return;
+    haichiRenderAttend_(); haichiRenderBoard_(); haichiRenderZoneCfg_(); haichiRenderSkillTable_(); haichiRenderPrioTable_();
+  }
+  function haichiRenderAttend_(){
+    var box = document.getElementById('haichi-attend'); if(!box) return;
+    var roster = haichiRoster_();
+    box.innerHTML = roster.length ? roster.map(function(r){
+      return '<label class="' + (r.checked ? '' : 'off') + '"><input type="checkbox" ' + (r.checked ? 'checked' : '') +
+        ' onchange="haichiToggleAttend(\'' + escJsAttr_(r.name) + '\',\'' + r.source + '\',this.checked)">' +
+        escHtml_(r.name) + (r.source === 'extra' ? ' <span style="opacity:.6">（応援）</span>' : '') + '</label>';
+    }).join('') : '<span style="font-size:12px;color:var(--muted);">本日の出勤者がいません（シフト表を確認してください）</span>';
+  }
+  function haichiSlotPos_(zoneId, i){
+    var layout = HAICHI_ZONE_LAYOUT[zoneId]; if(!layout) return { left:50, top:50 };
+    if(layout.slots[i]) return layout.slots[i];
+    var last = layout.slots[layout.slots.length - 1] || { left:50, top:50 };
+    return { left: last.left, top: Math.min(97, last.top + (i - layout.slots.length + 1) * 6) };
+  }
+  function haichiRenderBoard_(){
+    var box = document.getElementById('haichi-board'); if(!box) return;
+    var html = '';
+    HAICHI.zones.forEach(function(z){
+      var layout = HAICHI_ZONE_LAYOUT[z.id]; if(!layout) return;
+      html += '<div class="haichi-zone-label" style="left:' + layout.labelPos.left + '%;top:' + layout.labelPos.top + '%;">' + escHtml_(z.label) + '</div>';
+      var list = HAICHI.assignment[z.id] || [];
+      for(var i = 0; i < z.capacity; i++){
+        var pos = haichiSlotPos_(z.id, i);
+        var nm = list[i];
+        html += '<div class="haichi-slot' + (nm ? ' filled' : '') + '" style="left:' + pos.left + '%;top:' + pos.top + '%;" ' +
+          'onclick="haichiSlotClick(\'' + z.id + '\',' + (nm ? '\'' + escJsAttr_(nm) + '\'' : 'null') + ')">' +
+          (nm ? escHtml_(nm) : '') + '</div>';
+      }
+    });
+    var unassigned = haichiAttendingNames_().filter(function(nm){ return !haichiIsAssignedAnywhere_(nm); });
+    var pr = HAICHI_POOL_REGION;
+    html += '<div class="haichi-pool-region" style="left:' + pr.left + '%;top:' + pr.top + '%;width:' + pr.width + '%;height:' + pr.height + '%;">' +
+      '<div class="cap">🧍 未配置</div><div class="flow">' +
+      (unassigned.length ? unassigned.map(function(nm){
+        return '<div class="haichi-pool-chip' + (haichiSelectedPerson === nm ? ' sel' : '') + '" onclick="haichiPoolChipClick(\'' + escJsAttr_(nm) + '\')">' + escHtml_(nm) + '</div>';
+      }).join('') : '') + '</div></div>';
+    box.innerHTML = html;
+  }
+  // ⑩ ゾーン設定（定員・優先度）：これまでスプレッドシート直接編集のみだったが、力量表・配置優先と
+  //   同じくアプリから編集できるようにする（数字を変えたその場で保存＋配置図の枠数・自動配置の順番に反映）。
+  function haichiRenderZoneCfg_(){
+    var box = document.getElementById('haichi-zonecfg-wrap'); if(!box) return;
+    var numInput = function(i, field, val){
+      return '<input type="number" min="' + (field === 'priority' ? 1 : 0) + '" step="1" value="' + val + '" style="width:64px;text-align:center;font-family:inherit;font-size:14px;font-weight:800;padding:5px;border:1px solid var(--grid);border-radius:6px;" onchange="haichiZoneCfgSet(' + i + ',\'' + field + '\',this.value)">';
+    };
+    var rows = HAICHI.zones.map(function(z, i){
+      return '<tr><td>' + escHtml_(z.label) + '</td><td>' + numInput(i, 'capacity', z.capacity || 0) + '</td><td>' + numInput(i, 'priority', z.priority || (i + 1)) + '</td></tr>';
+    }).join('');
+    box.innerHTML = '<table class="haichi-skill-tbl"><thead><tr><th>ゾーン名</th><th>定員（人数）</th><th>優先度<br><span style="font-weight:600;color:var(--muted);font-size:10px;">小さいほど自動配置で先に埋まる</span></th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+  function haichiZoneCfgSet(i, field, val){
+    var z = HAICHI.zones[i]; if(!z) return;
+    var n = Math.max((field === 'priority' ? 1 : 0), Math.round(Number(val) || (field === 'priority' ? 1 : 0)));
+    z[field] = n;
+    haichiRenderBoard_();
+    gasPost_('haichiZoneCfgSave', { zoneId: z.id, field: field, value: n }, function(d, err){
+      var el = document.getElementById('haichi-status');
+      var label = (field === 'priority') ? '優先度' : '定員';
+      if(!el) return;
+      if(d && d.ok){ el.textContent = '🟢 ' + label + 'を保存しました（' + z.label + '＝' + n + '）'; }
+      else { el.textContent = '🟡 ' + label + 'の保存に失敗しました（' + ((d && d.error) || err || '') + '）'; }
+    });
+  }
+  function haichiCycleSkill_(v){ return v === '○' ? '△' : (v === '△' ? '×' : '○'); }
+  function haichiSkillBtnClass_(v){ return v === '×' ? 'v-bad' : (v === '△' ? 'v-warn' : 'v-good'); }
+  function haichiRenderSkillTable_(){
+    var box = document.getElementById('haichi-skill-wrap'); if(!box) return;
+    var names = haichiRoster_().map(function(r){ return r.name; });
+    if(!names.length){ box.innerHTML = '<span style="font-size:12px;color:var(--muted);">出勤者がいません</span>'; return; }
+    var head = '<tr><th>氏名</th>' + HAICHI.zones.map(function(z){ return '<th>' + escHtml_(z.label) + '</th>'; }).join('') + '</tr>';
+    var rows = names.map(function(nm){
+      var sk = HAICHI.skills[nm] || {};
+      var cells = HAICHI.zones.map(function(z){
+        var v = sk[z.id] || '○';
+        return '<td><button class="haichi-skill-btn ' + haichiSkillBtnClass_(v) + '" onclick="haichiSkillCycle(\'' + escJsAttr_(nm) + '\',\'' + z.id + '\')">' + v + '</button></td>';
+      }).join('');
+      return '<tr><td>' + escHtml_(nm) + '</td>' + cells + '</tr>';
+    }).join('');
+    box.innerHTML = '<table class="haichi-skill-tbl"><thead>' + head + '</thead><tbody>' + rows + '</tbody></table>';
+  }
+  function haichiSkillCycle(name, zoneId){
+    if(!HAICHI.skills[name]) HAICHI.skills[name] = {};
+    var cur = HAICHI.skills[name][zoneId] || '○';
+    var next = haichiCycleSkill_(cur);
+    HAICHI.skills[name][zoneId] = next;
+    haichiRenderSkillTable_();
+    gasPost_('haichiSkillSave', { name: name, zoneId: zoneId, value: next }, function(d, err){
+      var el = document.getElementById('haichi-status');
+      if(!el) return;
+      if(d && d.ok){ el.textContent = '🟢 力量表を保存しました（' + name + '・' + zoneId + '＝' + next + '）'; }
+      else { el.textContent = '🟡 力量表の保存に失敗しました（' + ((d && d.error) || err || '') + '）'; }
+    });
+  }
+
+  // ⑨ 配置優先：空欄→1→2→3→4→5→×→空欄 と循環（力量表と同じタップ方式）
+  var HAICHI_PRIO_CYCLE = ['', '1', '2', '3', '4', '5', '×'];
+  function haichiCyclePrio_(v){
+    var i = HAICHI_PRIO_CYCLE.indexOf(String(v || ''));
+    return HAICHI_PRIO_CYCLE[(i < 0 ? 0 : i + 1) % HAICHI_PRIO_CYCLE.length];
+  }
+  function haichiPrioBtnClass_(v){ return v === '×' ? 'p-bad' : (v ? 'p-num' : 'p-blank'); }
+  function haichiRenderPrioTable_(){
+    var box = document.getElementById('haichi-prio-wrap'); if(!box) return;
+    var names = haichiRoster_().map(function(r){ return r.name; });
+    if(!names.length){ box.innerHTML = '<span style="font-size:12px;color:var(--muted);">出勤者がいません</span>'; return; }
+    var head = '<tr><th>氏名</th>' + HAICHI.zones.map(function(z){ return '<th>' + escHtml_(z.label) + '</th>'; }).join('') + '</tr>';
+    var rows = names.map(function(nm){
+      var pr = HAICHI.prio[nm] || {};
+      var cells = HAICHI.zones.map(function(z){
+        var v = pr[z.id] || '';
+        return '<td><button class="haichi-prio-btn ' + haichiPrioBtnClass_(v) + '" onclick="haichiPrioCycle(\'' + escJsAttr_(nm) + '\',\'' + z.id + '\')">' + (v || '―') + '</button></td>';
+      }).join('');
+      return '<tr><td>' + escHtml_(nm) + '</td>' + cells + '</tr>';
+    }).join('');
+    box.innerHTML = '<table class="haichi-skill-tbl"><thead>' + head + '</thead><tbody>' + rows + '</tbody></table>';
+  }
+  function haichiPrioCycle(name, zoneId){
+    if(!HAICHI.prio[name]) HAICHI.prio[name] = {};
+    var cur = HAICHI.prio[name][zoneId] || '';
+    var next = haichiCyclePrio_(cur);
+    HAICHI.prio[name][zoneId] = next;
+    haichiRenderPrioTable_();
+    gasPost_('haichiPrioSave', { name: name, zoneId: zoneId, value: next }, function(d, err){
+      var el = document.getElementById('haichi-status');
+      if(!el) return;
+      if(d && d.ok){ el.textContent = '🟢 配置優先を保存しました（' + name + '・' + zoneId + '＝' + (next || '空欄') + '）'; }
+      else { el.textContent = '🟡 配置優先の保存に失敗しました（' + ((d && d.error) || err || '') + '）'; }
+    });
+  }
+
+  var haichiSaveTimer = null;
+  function haichiPushSave(){
+    if(!HAICHI) return;
+    var el = document.getElementById('haichi-status');
+    if(!GAS_URL || GAS_URL.indexOf('http') !== 0){ if(el) el.textContent = 'ローカルのみ（GAS_URL未設定）'; return; }
+    if(haichiSaveTimer) clearTimeout(haichiSaveTimer);
+    if(el) el.textContent = '保存中…';
+    haichiSaveTimer = setTimeout(function(){
+      gasPost_('haichiSave', {
+        date: HAICHI.date, assignment: HAICHI.assignment, absentOverride: HAICHI.absentOverride,
+        extra: HAICHI.extra, by: deviceLabel_()
+      }, function(d, err){
+        var e2 = document.getElementById('haichi-status');
+        if(d && d.ok){ var t = new Date(); if(e2) e2.textContent = '🟢 保存済み ' + ('0'+t.getHours()).slice(-2) + ':' + ('0'+t.getMinutes()).slice(-2); }
+        else if(e2){ e2.textContent = '🟡 保存エラー（ローカルには保持）'; }
+      });
+    }, 700);
+  }
+
+  /* ===== 進捗差分タブ ===== */
+  // データ源は本日荷造りタブと同じ複数日ウィンドウ（NZ_DAY_ITEMS）。以前はLAST_NIZUKURI（本日納品分のみ）
+  // だけを見ていたため、明日以降の注文を前倒しで作った分（本日作った＝実際の生産日は今日）が
+  // 反映されなかった（2026-09-22修正・詳細はnzPushMade_のコメント参照）。
+  // 区分がC/S（isCS）の注文は、曽我さんの指示により進捗シートとの一致確認の対象から除外する。
+  // 2026-10-05〜 判定元はGASの madeTodayByKey（生産ログ全体から生産日＝今日の分を注文キーごとに集計・C・S/kg単位除く）。
+  //   本日荷造りタブを開いていなくても、表示日数・起点日に関係なく正しく判定できる。
+  //   このPCで入力した直後（GASの集計が追いつくまでの5分間）は、画面上の入力値を優先して重ねる。
+  var NZ_LOCAL_MADE = {};   // key → { v: 本日作った分, at: 入力時刻 }
+  var NZ_LOCAL_MADE_TTL = 5 * 60 * 1000;
+  function computeClientDiff_(){
+    var srv = (LAST_NIZUKURI && !LAST_NIZUKURI.error && LAST_NIZUKURI.madeTodayByKey &&
+               LAST_NIZUKURI.madeTodayDate === todayStr_()) ? LAST_NIZUKURI.madeTodayByKey : null;
+    if(srv) return computeClientDiffFromKeys_(srv);
+    return computeClientDiffLegacy_();   // 旧GAS（madeTodayByKeyを返さない）の間は従来どおり
+  }
+  function computeClientDiffFromKeys_(srv){
+    var byKey = {}, k;
+    for(k in srv) byKey[k] = Number(srv[k]) || 0;
+    var now = Date.now();
+    for(k in NZ_LOCAL_MADE){
+      var e = NZ_LOCAL_MADE[k];
+      if(now - e.at > NZ_LOCAL_MADE_TTL || (Number(byKey[k]) || 0) === e.v){ delete NZ_LOCAL_MADE[k]; continue; }
+      byKey[k] = e.v;
+    }
+    var madeByClient = {};
+    for(k in byKey){
+      var made = Number(byKey[k]) || 0; if(!made) continue;
+      var cust = String(k).split('|')[1] || '';
+      madeByClient[cust] = (madeByClient[cust] || 0) + made;
+    }
+    return clientDiffRows_(madeByClient);
+  }
+  function computeClientDiffLegacy_(){
+    var madeByClient = {};
+    var seenKeys = {};
+    NZ_DAY_ITEMS.forEach(function(item){
+      var d = item.data;
+      ((d && !d.error && d.orders) || []).forEach(function(o){
+        if(o.unit === 'kg') return;   // 個人注文・その他サンプル(kg単位)は進捗シート側に対応する行が無いため対象外
+        if(o.isCS) return;            // 区分C/Sは対象外
+        // 個人注文（c/s行・kojin）は2026-09-29に手入力へ戻したため比較対象に含める
+        //   （進捗シートにも「個人注文」の荷造数がある。除外すると進捗側だけが差分として残る）
+        if(seenKeys[o.key]) return; seenKeys[o.key] = 1;
+        var made = Number(o.madeToday) || 0;
+        if(!made) return;
+        madeByClient[o.cust] = (madeByClient[o.cust] || 0) + made;
+      });
+    });
+    return clientDiffRows_(madeByClient);
+  }
+  function clientDiffRows_(madeByClient){
+    var progress = LAST_PROGRESS_BY_CLIENT || {};
+    var names = {};
+    Object.keys(madeByClient).forEach(function(k){ names[k] = 1; });
+    Object.keys(progress).forEach(function(k){ names[k] = 1; });
+    return Object.keys(names).map(function(name){
+      var made = madeByClient[name] || 0;
+      var order = progress[name] || 0;
+      return { cust: name, made: made, order: order, diff: made - order };
+    }).sort(function(a, b){ return Math.abs(b.diff) - Math.abs(a.diff); });
+  }
+  function renderSkuDiff(){
+    var wrap = document.getElementById('skudiff-rows');
+    if(!wrap) return;   // タブ未描画でも落ちないように
+    var rows = computeClientDiff_();
+    renderMatchTile_();   // ホーム画面の一致確認タイルも同じタイミングで更新する
+    var empty = document.getElementById('skudiff-empty');
+    var matchBox = document.getElementById('skudiff-match');
+    if(!rows.length){
+      wrap.innerHTML = ''; if(empty) empty.style.display = 'block';
+      if(matchBox) matchBox.style.display = 'none';
+      return;
+    }
+    if(empty) empty.style.display = 'none';
+    // 何か1件でも動きがあった上で全て一致している時だけ「お疲れ様」を出す（何も入力していないだけの
+    // 0対0を「一致」扱いで祝ってしまわないようにするガード）
+    var hasActivity = rows.some(function(r){ return r.made > 0 || r.order > 0; });
+    var allOk = hasActivity && rows.every(function(r){ return Math.abs(r.diff) < 0.5; });
+    if(matchBox) matchBox.style.display = allOk ? 'block' : 'none';
+    wrap.innerHTML = rows.map(function(r){
+      var ok = Math.abs(r.diff) < 0.5;
+      var diffTxt = (r.diff > 0 ? '+' : '') + r.diff;
+      return '<div class="sd-row"><div>' + escHtml_(r.cust) + '</div><div class="r">' + r.made + '</div><div class="r">' + r.order + '</div><div class="r" style="color:' + (ok ? 'var(--green)' : 'var(--red)') + ';">' + (ok ? '一致' : diffTxt) + '</div></div>';
+    }).join('');
+  }
+
+  /* ===== 圃場（畑）タブ（生産者タブと同じ考え方。広島には生産DX連携が無いため手入力のみ） ===== */
+  var HOJO = { date:'', fields:[] };
+  function hojoLocalKey(){ return 'hb_hojo_' + HOJO.date; }
+  function hojoLoadLocal(){ try{ var o=JSON.parse(localStorage.getItem(hojoLocalKey())); if(o&&Array.isArray(o.fields)) HOJO.fields=o.fields; }catch(e){} }
+  function hojoSaveLocal(){ try{ localStorage.setItem(hojoLocalKey(), JSON.stringify({fields:HOJO.fields})); }catch(e){} }
+  function hojoSetStatus(txt,color){ var e=document.getElementById('hojo-status'); if(e){ e.textContent=txt; e.style.color=color||'var(--muted)'; } }
+
+  var hojoInited=false;
+  function hojoInit(){
+    if(hojoInited) return; hojoInited=true;
+    HOJO.date = todayStr_();
+    var lbl=document.getElementById('hojo-date-label'); if(lbl) lbl.textContent=HOJO.date;
+    hojoLoadLocal();
+    hojoLoadLive();
+  }
+  function hojoOnOpen(){ hojoInit(); hojoRollDate_(); hojoRender(); }
+
+  function hojoAddField(){
+    var inp=document.getElementById('hojo-newname'); if(!inp) return;
+    var nm=(inp.value||'').trim(); if(!nm) return;
+    if(HOJO.fields.some(function(f){ return f.name===nm; })){ hojoSetStatus('「'+nm+'」は既に登録済みです','#a76a00'); return; }
+    HOJO.fields.push({ name:nm, funes:0 });
+    hojoDirtyMark_(nm);
+    inp.value=''; inp.focus();
+    hojoRender(); hojoPushSave();
+  }
+  function hojoBump(i, delta){
+    var f=HOJO.fields[i]; if(!f) return;
+    f.funes = Math.max(0, Math.round(((Number(f.funes)||0) + delta) * 2) / 2);   // 2026-10-03〜 0.5舟単位
+    hojoDirtyMark_(f.name);
+    hojoRender(); hojoPushSave();
+  }
+  function hojoSetVal(i, val){
+    var f=HOJO.fields[i]; if(!f) return;
+    f.funes = Math.max(0, Math.round((Number(val)||0) * 2) / 2);
+    hojoDirtyMark_(f.name);
+    hojoRenderTotals(); hojoPushSave();
+  }
+  function hojoDelField(i){
+    if(HOJO.fields[i]) hojoDirtyMark_(HOJO.fields[i].name);
+    HOJO.fields.splice(i,1);
+    hojoRender(); hojoPushSave();
+  }
+  function hojoTotal(){ var s=0; HOJO.fields.forEach(function(f){ s+=Number(f.funes)||0; }); return s; }
+  function hojoRenderTotals(){
+    var e=document.getElementById('hojo-total'); if(e) e.textContent = hojoTotal();
+    // 舟数モニター・歩留まりの「圃場」を保存を待たずにその場で反映
+    if(HOJO.date === todayStr_()) LAST_HOJO = Object.assign({}, LAST_HOJO || {}, { date: HOJO.date, total: hojoTotal() });
+    fnRender();
+  }
+  function hojoRender(){
+    var wrap=document.getElementById('hojo-list'); if(!wrap) return;
+    wrap.innerHTML = HOJO.fields.map(function(f,i){
+      return '<div class="hojo-card">'
+        + '<div class="top">'+(f.fromDx?'<span class="dx-badge">🔗朝礼</span>':'')+'<span class="nm">'+escHtml_(f.name)+'</span><button class="del" onclick="hojoDelField('+i+')">✕</button></div>'
+        + '<div class="fnrow"><span class="fval">'+(Number(f.funes)||0)+'</span><span class="u">舟</span>'
+        + '<input class="fedit" type="number" min="0" step="0.5" value="'+(Number(f.funes)||0)+'" onchange="hojoSetVal('+i+',this.value)"></div>'
+        + '<div class="btns"><button class="pbtn minus" onclick="hojoBump('+i+',-0.5)">−0.5</button><button class="pbtn" onclick="hojoBump('+i+',0.5)">＋0.5舟</button><button class="pbtn" onclick="hojoBump('+i+',5)">＋5舟</button></div>'
+        + '</div>';
+    }).join('');
+    hojoRenderTotals();
+    var empty=document.getElementById('hojo-empty');
+    if(empty){
+      empty.style.display = HOJO.fields.length ? 'none' : 'block';
+      empty.textContent = (_hojoLoaded ? '今日の圃場はまだありません。' : '今日の圃場を読み込み中… ') + '「【広島】朝礼ボード_データ」に本日の圃場が登録されると、ここに🔗朝礼の付いた圃場が自動で並びます。無い分だけ上の欄で手動追加できます。';
+    }
+  }
+  // 2026-10-02〜 変更した圃場だけを送る差分保存＋30秒ごとの読み直し＋日付またぎ対応（生産者タブと同じ考え方）
+  var _hojoDirty=false, _hojoDirtyKeys={}, _hojoInflight=0, _hojoLoaded=false;
+  function hojoDirtyMark_(name){ _hojoDirtyKeys[String(name||'').trim()]=true; }
+  function hojoHasPending_(){ return _hojoDirty || _hojoInflight>0 || Object.keys(_hojoDirtyKeys).length>0; }
+  function hojoApplyLive_(data){
+    if(!data || data.error || data.date!==HOJO.date) return false;
+    _hojoLoaded = true;
+    HOJO.fields = data.fields || [];
+    hojoSaveLocal();
+    var a=document.activeElement, wrap=document.getElementById('hojo-list');
+    if(!(a && wrap && wrap.contains(a))) hojoRender(); else hojoRenderTotals();
+    var t=new Date(); hojoSetStatus('🟢 保存済み '+('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2),'var(--green)');
+    return true;
+  }
+  function hojoLoadLive(silent){
+    if(!GAS_URL || GAS_URL.indexOf('http')!==0){ hojoSetStatus('ローカル保存のみ（GAS_URL未設定）','var(--muted)'); hojoRender(); return; }
+    if(!silent) hojoSetStatus('読み込み中…','var(--muted)');
+    var reqDate = HOJO.date;
+    gasGet_('hojoGet', { date: reqDate }, function(data, err){
+      if(reqDate !== HOJO.date) return;
+      if(silent){ if(!err && !hojoHasPending_()) hojoApplyLive_(data); return; }
+      if(hojoHasPending_()) return;   // 読み込み中に入力された＝そちらの保存を優先
+      if(err || !hojoApplyLive_(data)){
+        _hojoLoaded = true;
+        if(HOJO.fields && HOJO.fields.length){
+          HOJO.fields.forEach(function(f){ hojoDirtyMark_(f.name); });   // ローカルにしか無い入力を送る
+          hojoSetStatus('🟢 接続OK（ローカル入力分を保存中…）','var(--green)'); hojoRender(); hojoPushSave();
+        }
+        else { hojoSetStatus(err ? '🟡 通信失敗（ローカル表示）' : '🟢 保存先に接続OK', err?'#a76a00':'var(--green)'); hojoRender(); }
+      }
+    });
+  }
+  var hojoSaveTimer=null;
+  function hojoPushSave(){
+    hojoSaveLocal();
+    if(!GAS_URL || GAS_URL.indexOf('http')!==0){ hojoSetStatus('ローカル保存のみ（GAS_URL未設定）','var(--muted)'); return; }
+    if(hojoSaveTimer) clearTimeout(hojoSaveTimer);
+    _hojoDirty=true;
+    hojoSetStatus('保存中…','var(--muted)');
+    hojoSaveTimer=setTimeout(function(){
+      hojoSaveTimer=null;
+      var keys=Object.keys(_hojoDirtyKeys); _hojoDirtyKeys={}; _hojoDirty=false;
+      if(!keys.length) return;
+      var date=HOJO.date;
+      var fields=HOJO.fields.filter(function(f){ return keys.indexOf(String(f.name||'').trim())>=0; });
+      _hojoInflight++;
+      gasPost_('hojoSave', { date:date, keys:keys, fields:fields }, function(d, err){
+        _hojoInflight=Math.max(0,_hojoInflight-1);
+        if(d && d.ok){
+          var t=new Date(); hojoSetStatus('🟢 保存済み '+('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2),'var(--green)');
+          // 他PCの入力も含めたその日の全圃場が返ってくる（新GAS）。朝礼ボードの🔗印は手元の情報を引き継ぐ
+          if(d.fields && d.date===HOJO.date && !hojoHasPending_()){
+            var dx={}; HOJO.fields.forEach(function(f){ if(f.fromDx) dx[f.name]=true; });
+            var merged=d.fields.map(function(f){ return { name:f.name, funes:f.funes, fromDx:!!dx[f.name] }; });
+            var have={}; merged.forEach(function(f){ have[f.name]=true; });
+            Object.keys(dx).forEach(function(nm){ if(!have[nm]) merged.push({ name:nm, funes:0, fromDx:true }); });
+            hojoApplyLive_({ date:d.date, fields:merged });
+          }
+        }
+        else {
+          keys.forEach(function(k){ _hojoDirtyKeys[k]=true; });   // 次の保存でもう一度送る
+          hojoSetStatus('🟡 保存エラー（ローカルには保持）','#a76a00');
+        }
+      });
+    }, 700);
+  }
+  function hojoRollDate_(){
+    if(!hojoInited) return false;
+    var td=todayStr_(); if(HOJO.date===td) return false;
+    HOJO.date=td; HOJO.fields=[]; _hojoDirtyKeys={}; _hojoDirty=false; _hojoLoaded=false;
+    var lbl=document.getElementById('hojo-date-label'); if(lbl) lbl.textContent=HOJO.date;
+    hojoLoadLocal(); hojoRender(); hojoLoadLive();
+    return true;
+  }
+  setInterval(function(){
+    if(!hojoInited) return;
+    if(hojoRollDate_()) return;
+    var v=document.getElementById('view-hojo');
+    if(v && v.classList.contains('show') && !hojoHasPending_()) hojoLoadLive(true);
+  }, 30000);
+
+  /* ===== 舟数モニター（もう1台の液晶用。センター電子黒板の簡易版。2026-09-29に前日ストック〈発注書の前日ｽﾄｯｸ舟数・手入力で上書き可〉を追加） =====
+     目標舟数＝本日の荷造り舟数（nzDefaultTargetFunes_）／現在合計舟数＝前日ストック＋圃場（畑）＋生産者。
+     bundleの30秒ポーリング（loadBundle_）で LAST_HOJO/LAST_SEISAN/LAST_NIZUKURI が更新されるたびに再計算する。 */
+  function fnNum_(n){ return Number(n||0).toLocaleString('ja-JP'); }
+  function fnRender(){
+    if(!document.getElementById('fn-now')) return;
+    var hori = (LAST_HOJO && LAST_HOJO.total) ? Number(LAST_HOJO.total) : 0;
+    var sei  = (LAST_SEISAN && LAST_SEISAN.totalFunes) ? Number(LAST_SEISAN.totalFunes) : 0;
+    var prev = fnPrevStock_();
+    var now  = (prev || 0) + hori + sei;
+    // 前日ストック（入力中は書き換えない＝打っている数字が30秒ポーリングで消えないように）
+    var pin = document.getElementById('fn-prev-input');
+    if(pin && document.activeElement !== pin && !_fnPrevPending) pin.value = (prev != null) ? prev : '';
+    var pmark = document.getElementById('fn-prev-mark');
+    if(pmark && LAST_MAINSTATS && !LAST_MAINSTATS.error){
+      var ov = LAST_MAINSTATS.prevStockOverride;
+      var pd = String(LAST_MAINSTATS.prevStockDate || '').slice(5).replace('-', '/');
+      pmark.textContent = (typeof ov === 'number')
+        ? ('✎ 手入力（発注書' + (pd ? pd : '') + 'は ' + fnNum_(LAST_MAINSTATS.prevStockAuto || 0) + '）')
+        : ('発注書 ' + (pd || '前日') + ' のｽﾄｯｸ舟数から自動');
+    }
+    var tgtSet = !!(LAST_NIZUKURI && !LAST_NIZUKURI.error && LAST_NIZUKURI.targetFunes != null);
+    var tgt = tgtSet ? Number(LAST_NIZUKURI.targetFunes) : 0;
+
+    document.getElementById('fn-now').textContent = fnNum_(now);
+    document.getElementById('fn-target').textContent = tgtSet ? fnNum_(tgt) : '--';
+    document.getElementById('fn-hori').textContent = fnNum_(hori);
+    document.getElementById('fn-sei').textContent = fnNum_(sei);
+
+    var bar = document.getElementById('fn-bar');
+    var rest = document.getElementById('fn-rest');
+    if(!tgtSet || tgt <= 0){
+      if(bar){ bar.querySelector('i').style.width='0%'; bar.classList.remove('over'); }
+      if(rest){ rest.classList.remove('done'); rest.innerHTML='のこり <b>--</b> 舟'; }
+    } else {
+      var pct = Math.max(0, Math.min(100, now / tgt * 100));
+      if(bar){ bar.querySelector('i').style.width = pct + '%'; bar.classList.toggle('over', now >= tgt); }
+      var diff = tgt - now;
+      if(rest){
+        rest.classList.toggle('done', diff <= 0);
+        rest.innerHTML = (diff > 0) ? ('のこり <b>' + fnNum_(diff) + '</b> 舟') : ('✅ 目標達成' + (diff < 0 ? '（＋' + fnNum_(-diff) + ' 舟）' : ''));
+      }
+    }
+    var st = document.getElementById('fn-status');
+    if(st){ var t=new Date(); st.textContent = '更新 ' + ('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2); }
+  }
+  // 前日ストックの当日上書き（空欄＝発注書の値に戻す）。全PC共有（GAS側に日付ごと保存）。
+  var _fnPrevPending = 0;
+  function fnPrevStockCommit(inp){
+    var raw = String(inp.value).trim();
+    var val = (raw === '') ? null : Math.max(0, Math.round(Number(raw) || 0));
+    if(LAST_MAINSTATS && !LAST_MAINSTATS.error){
+      LAST_MAINSTATS.prevStockOverride = val;
+      LAST_MAINSTATS.prevStock = (val != null) ? val : (LAST_MAINSTATS.prevStockAuto || 0);
+      if(typeof LAST_MAINSTATS.harvest === 'number'){
+        LAST_MAINSTATS.nizukuriFunesBase = LAST_MAINSTATS.harvest + LAST_MAINSTATS.prevStock - (LAST_MAINSTATS.todayStock || 0);
+      }
+      if(LAST_NIZUKURI){
+        var dt = nzDefaultTargetFunes_(); if(dt != null) LAST_NIZUKURI.targetFunes = dt;
+      }
+    }
+    renderMainStats_(); fnRender();
+    _fnPrevPending++;
+    gasPost_('prevStockSave', { date: todayStr_(), value: val, by: deviceLabel_() }, function(){
+      _fnPrevPending = Math.max(0, _fnPrevPending - 1);
+    });
+  }
+  function fnOnOpen(){
+    hojoInit();     // 圃場・生産者は開いていなくても読み込む（現在合計舟数の計算に必要）
+    seisanInit();
+    fnRender();
+  }
+  // 大画面モード＝ヘッダー・タブを隠して舟数だけを大きく出す（もう1台の液晶用）
+  function fnKiosk(on){
+    document.body.classList.toggle('kiosk', !!on);
+    try{ localStorage.setItem('fn_kiosk', on ? '1' : ''); }catch(e){}
+    if(on) switchView('funes');
+  }
+  (function(){
+    try{ if(localStorage.getItem('fn_kiosk')==='1') fnKiosk(true); }catch(e){}
+    // 「index.html#funes」で舟数モニタータブを開いた状態に、「#funes-kiosk」で大画面モードまで自動で開く
+    var h = String(location.hash||'').replace('#','');
+    if(h){
+      var kiosk = /-kiosk$/.test(h);
+      var v = h.replace(/-kiosk$/,'');
+      if(v && document.getElementById('view-' + v)) switchView(v);
+      if(kiosk) fnKiosk(true);
+    }
+  })();
+</script>
+</body>
+</html>
