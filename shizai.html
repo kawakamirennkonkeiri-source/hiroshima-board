@@ -518,7 +518,7 @@ const LS='hb_shizai_v1';
 const LS_OLD='shizai_app_v2';
 const ALERTS_LS='hb_shizai_alerts';   // 旧'shizai_alerts'はセンター電子黒板が読むので書かない
 const CENTER_GAS_ID='AKfycbyEzr6jVTWegzY7sChW-axgANWxn9rDcSJV5YPwzhegpUp5z6fh6-O0ISDMZ37LZ8Q';   // センター連携GAS。広島アプリからは絶対につながない
-const APP_VER=20261127.1;   // 画面の版。クラウドに新しい版で保存されていたら、古い画面は自動で読み直す（古い画面が古い計算で上書きしないように）
+const APP_VER=20261210.1;   // 画面の版。クラウドに新しい版で保存されていたら、古い画面は自動で読み直す（古い画面が古い計算で上書きしないように）
 let S=null;
 function skuKey(t,k,i){return t+'|'+k+'|'+i;}
 function bunruiTag(k){
@@ -1125,6 +1125,13 @@ function renderOrders(){
 function setOrderQty(id,v){const o=S.orders.find(x=>x.id===id);if(!o)return;o.qty=Number(v||0);save();recalcAll();cloudPushNow();}
 
 let stRows=[];
+// 2026-12-10〜 棚卸表を作り直しても、入力途中の実在庫・理由を消さない（30分ごとの自動取得や他PCの保存の取り込みで消えていた）
+let stTyped={date:null,vals:{}};
+function stCaptureTyped_(){
+  if(!stRows.length)return;
+  stRows.forEach((r,i)=>{ const a=document.getElementById('st_a_'+i), rr=document.getElementById('st_r_'+i);
+    if(a||rr) stTyped.vals[r.mid]={a:a?a.value:null, r:rr?rr.value:null}; });
+}
 // 2026-10-05〜 棚卸日を過去にした時は「棚卸日時点」の理論在庫で比べる（曽我さん選択：案B）。
 //   起点日〜棚卸日の荷造数を発注書から取り直し（GAS shizaiUsage・読み取りのみ）、入庫も棚卸日までの納品だけ数える。
 //   以前は今日時点の在庫と比べ、しかも起点日は棚卸日の翌日に戻すため、その間の使用・入庫が二重に数えられていた。
@@ -1163,6 +1170,7 @@ function renderStock(){
   try{ document.getElementById('st_date').max=today; if(S.settings.startDate) document.getElementById('st_date').min=addDaysStr(S.settings.startDate,-1); }catch(e){}
   const tb=document.querySelector('#stTable tbody');
   const meta=document.getElementById('st_meta');
+  if(stTyped.date===date) stCaptureTyped_(); else stTyped={date,vals:{}};
   const past=!!date&&date<today;
   if(past&&date<addDaysStr(S.settings.startDate||date,-1)){
     stRows=[]; tb.innerHTML='<tr><td colspan="10" class="muted">棚卸日は起点日（'+esc(S.settings.startDate||'')+'＝前回の棚卸の翌日）より前にはできません。</td></tr>';
@@ -1189,6 +1197,9 @@ function renderStock(){
       <td class="l"><span id="st_judge_${i}"></span>
         <input id="st_r_${i}" placeholder="理由（破棄が多い時）" value="${esc(reason)}" style="width:170px;margin-left:6px"></td></tr>`;
   }).join('');
+  stRows.forEach((r,i)=>{ const t=stTyped.vals[r.mid]; if(!t)return;
+    const a=document.getElementById('st_a_'+i), rr=document.getElementById('st_r_'+i);
+    if(a&&t.a!=null) a.value=t.a; if(rr&&t.r!=null) rr.value=t.r; });
   stRows.forEach((r,i)=>stCalc(i));
   meta.textContent=(date?('棚卸確認日 '+date+'（'+month+' として記録）'):'棚卸を確認した日を選んでください')+
     '　／　理論使用＝'+(S.settings.startDate||'')+'〜'+(past?date:today)+' の荷造数（発注書）×BOM'+(past?'（'+date+' 時点で計算）':(S.live&&S.live.isLive?'':'（発注書 未取得）'));
@@ -1273,12 +1284,15 @@ function recheckStocktake(){
     const m=matById(r.mid);if(!m)return;
     const before=byId[m.id]?byId[m.id].stock:0;const target=Number(av);
     if(target===Math.round(before))return;             // 変化なしはスキップ
-    m.stockAdj=Number(m.stockAdj||0)+(target-before);  // 今の計算在庫との差を補正
-    m.stockAdjDate=now; m.stockAdjBy=by;
-    items.push({name:m.name,from:Math.round(before),to:target});
+    items.push({name:m.name,from:Math.round(before),to:target,_m:m,_d:target-before});
   });
   if(!items.length){alert('実在庫を入力した資材がありません（または在庫に変化がありません）。\n数え直した資材の「実在庫(入力)」欄に数字を入れてから押してください。');return;}
   if(!confirm('現在庫を今の実数に合わせます（担当：'+by+'）。\n'+items.map(it=>'・'+it.name+'：'+fmt(it.from)+' → '+fmt(it.to)).join('\n')+'\n\n※破棄率の学習・起点日の更新・バックアップは行いません。よろしいですか？'))return;
+  // 2026-12-10〜 補正は「はい」を押した後に入れる（以前は確認前に書き換えていて、キャンセルしても補正が残り、次の保存で全PCへ広がった）
+  items.forEach(it=>{ const m=it._m;
+    m.stockAdj=Number(m.stockAdj||0)+it._d;  // 今の計算在庫との差を補正
+    m.stockAdjDate=now; m.stockAdjBy=by;
+    delete it._m; delete it._d; });
   S.recounts=S.recounts||[];
   S.recounts.unshift({at:nowStr(),by,items});
   if(S.recounts.length>50)S.recounts=S.recounts.slice(0,50);
@@ -1497,11 +1511,22 @@ function seedBoms(materials,skus){
   return boms;
 }
 function matByName(n){return S.materials.find(m=>m.name===n);}
+// 2026-12-10〜 BOMを付け替えても、付け替え前の現在庫が変わらないようにする。
+//   理論使用は「起点日からの荷造数×今のBOM」なので、付け替えると起点日からの使用がまるごと新しい資材へ移り、
+//   旧資材の在庫が戻り・新資材がマイナスになっていた。差を在庫補正（stockAdj）に入れて数字をつなぐ。
+function keepStockAcrossBomChange_(before,label){
+  const bmap={}; before.forEach(x=>bmap[x.m.id]=x.stock);
+  const d0=S.settings.baseDate||todayStr(); let n=0;
+  computeStock().forEach(x=>{ if(!(x.m.id in bmap))return;
+    const diff=bmap[x.m.id]-x.stock; if(Math.abs(diff)<1e-9)return;
+    x.m.stockAdj=Number(x.m.stockAdj||0)+diff; x.m.stockAdjDate=d0; x.m.stockAdjBy=label; n++; });
+  return n;
+}
 // 新旨⇄旨 の一括切替。dir='toUmai'（新旨→旨）/'toShinuma'（旨→新旨）
 function swapSeason(dir){
   const label=dir==='toUmai'?'新旨 → 旨':'旨 → 新旨';
   if(!confirm(label+' に一括切替します。\n・全BOMの箱・シールを入れ替え\n・新旨資材の 使用中/季節外 も切替\nよろしいですか？'))return;
-  const map={};let n=0;
+  const map={};let n=0;const before=computeStock();
   SHINUMA_PAIRS.forEach(p=>{const a=matByName(p[0]),b=matByName(p[1]);if(!a||!b)return;
     if(dir==='toUmai')map[a.id]=b.id;else map[b.id]=a.id;});
   for(const key in S.boms){const bom=S.boms[key];const nb={};
@@ -1509,6 +1534,7 @@ function swapSeason(dir){
     S.boms[key]=nb;}
   // 新旨資材のグレー切替（新旨→旨のとき季節外に、旨→新旨のとき使用中に）
   SHINUMA_PAIRS.forEach(p=>{const a=matByName(p[0]);if(a)a.seasonOff=(dir==='toUmai');});
+  keepStockAcrossBomChange_(before,label+' 切替の付け替え分');
   save();renderBom();renderMat();recalcAll();
   alert(label+' に切り替えました（'+n+'箇所を入れ替え）。');
 }
@@ -1535,7 +1561,9 @@ function switchToNext(fromId){
   const m=matById(fromId); const to=m&&m.nextMatId?matById(m.nextMatId):null;
   if(!m||!to){ alert('切替先の資材が設定されていません。切替タブ（🔁）で「次に使う資材」を選んでください。'); return; }
   if(!confirm(m.name+' の使用を「'+to.name+'」へ切り替えます。\n・BOM上の割り当てを '+to.name+' に付け替え\n・'+m.name+' は「発注しない（使い切り）」のまま残します\nよろしいですか？'))return;
+  const before=computeStock();
   const n=switchMaterialBom(fromId,to.id);
+  keepStockAcrossBomChange_(before,m.name+'→'+to.name+' 切替の付け替え分');
   m.noReorder=1;   // 旧資材は今後発注しない
   m.switchDate=''; m.switchAfterQty=0; m.switchQtyBase=null;   // 切替条件はリセット（もう切替済み）
   save();recalcAll();renderBom();renderMat();renderSwitch();

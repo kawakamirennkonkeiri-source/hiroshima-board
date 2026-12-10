@@ -607,10 +607,17 @@
     }
     return p;
   }
+  // 2026-12-10〜 最初の入力で打ち間違えた時も聞き直す（以前は聞き直さず、データが来ないのに🟢のままだった）。
+  //   1回の表示につき聞き直しは1回だけ。入力欄でキャンセルした場合は次に開くまで聞かない。
+  var hbAuthHandled_ = false;
   function hbAuthFail_(d){
-    if(!d || !d.authError || hbPassAsked_) return;
+    if(!d || !d.authError || hbAuthHandled_) return;
+    hbAuthHandled_ = true;
+    var had = ''; try{ had = localStorage.getItem(HB_PASS_KEY) || ''; }catch(e){}
+    if(hbPassAsked_ && !had) return;   // さっきの入力欄でキャンセルした
     try{ localStorage.removeItem(HB_PASS_KEY); }catch(e){}
-    if(hbPass_()) location.reload();   // 入れ直したら読み直す（キャンセルなら次に開くまで聞かない）
+    hbPassAsked_ = false;
+    if(hbPass_()) location.reload();   // 入れ直したら読み直す
   }
   function hbWithK_(url){ return url + (url.indexOf('?')>=0?'&':'?') + 'k=' + encodeURIComponent(hbPass_()); }
 
@@ -621,7 +628,7 @@
     var s = document.createElement('script');
     // 終わったscriptタグは毎回取り除く（つけっぱなしの黒板で1日に数千個たまらないように）
     var timer = setTimeout(function(){ if(window[name]){ window[name] = function(){ delete window[name]; }; s.remove(); cb(null, 'timeout'); } }, 25000);
-    window[name] = function(data){ clearTimeout(timer); delete window[name]; s.remove(); hbAuthFail_(data); cb(data, null); };
+    window[name] = function(data){ clearTimeout(timer); delete window[name]; s.remove(); if(data && data.authError){ hbAuthFail_(data); cb(null, 'auth'); return; } cb(data, null); };
     s.src = url + (url.indexOf('?')>=0?'&':'?') + 'callback=' + name;
     s.onerror = function(){ clearTimeout(timer); delete window[name]; cb(null, 'network'); s.remove(); };
     document.body.appendChild(s);
@@ -636,7 +643,7 @@
     if(!GAS_URL || GAS_URL.indexOf('http') !== 0){ cb(null, 'GAS_URLが未設定です'); return; }
     fetch(hbWithK_(GAS_URL), { method:'POST', body: JSON.stringify(Object.assign({action:action}, body)) })
       .then(function(r){ return r.json(); })
-      .then(function(d){ hbAuthFail_(d); cb(d, null); })
+      .then(function(d){ if(d && d.authError){ hbAuthFail_(d); cb(null, 'auth'); return; } cb(d, null); })
       .catch(function(e){ cb(null, String(e)); });
   }
 
@@ -1255,6 +1262,7 @@
     if(first) q.stale = 1;
     _bundleFirstLoad = false;
     gasGet_('bundle', q, function(data, err){
+      if(err === 'auth'){ document.getElementById('status').textContent = '🔴 合言葉が違います（［Ctrl］＋［F5］で入れ直してください）'; return; }
       if(err || !data){ document.getElementById('status').textContent = '🟡 通信エラー：' + (err || ''); if(first) loadBundle_(); return; }
       applyBundle_(data);
       bundleSaveLocal_(data);
@@ -1479,8 +1487,13 @@
   function seisanSizeKey(s){ return s.key || (s.grp + '|' + s.kg); }
   function seisanTodayStr(){ return todayStr_(); }
   function seisanLocalKey(){ return 'hb_seisan_' + SEISAN.date; }
-  function seisanLoadLocal(){ try{ var o=JSON.parse(localStorage.getItem(seisanLocalKey())); if(o&&Array.isArray(o.list)) SEISAN.list=o.list; }catch(e){} }
-  function seisanSaveLocal(){ try{ localStorage.setItem(seisanLocalKey(), JSON.stringify({list:SEISAN.list})); }catch(e){} }
+  // pend＝このPCで変更したが、まだ保存成功を確認していない生産者（時間帯|名前）。閉じても残す。
+  function seisanLoadLocal(){ try{ var o=JSON.parse(localStorage.getItem(seisanLocalKey())); if(o&&Array.isArray(o.list)) SEISAN.list=o.list; if(o&&Array.isArray(o.pend)) o.pend.forEach(function(k){ _seisanUnsent[k]=true; }); }catch(e){} }
+  function seisanSaveLocal(){ try{ localStorage.setItem(seisanLocalKey(), JSON.stringify({list:SEISAN.list, pend:Object.keys(_seisanUnsent)})); }catch(e){} }
+  function seisanKeyOf_(p){ return ((p && p.ampm==='PM')?'PM':'AM')+'|'+String((p && p.name)||'').trim(); }
+  // 2026-12-10〜 画面のボタン・入力欄は「並び順の番号」ではなく「時間帯|名前」で行を探す
+  //   （入力中に別PCで行が増減すると番号がずれ、別の人の行に書き込んでいた）
+  function seisanFind_(k){ for(var j=0;j<SEISAN.list.length;j++){ if(seisanKeyOf_(SEISAN.list[j])===k) return j; } return -1; }
   function seisanSetStatus(txt,color){ var e=document.getElementById('seisan-status'); if(e){ e.textContent=txt; e.style.color=color||'var(--muted)'; } }
   function seisanFmtKg(n){ return (Math.round(n*10)/10).toLocaleString('ja-JP'); }
 
@@ -1538,28 +1551,29 @@
     return o;
   }
   function seisanKgOf(p){ var o=seisanKgSplit(p); return o.main+o.C+o.S; }
-  function seisanDel(i){
-    var p=SEISAN.list[i]; if(p) seisanDirtyMark_(p.ampm, p.name);
+  function seisanDel(k){
+    var i=seisanFind_(k); if(i<0){ seisanRender(); return; }
+    var p=SEISAN.list[i]; seisanDirtyMark_(p.ampm, p.name);
     SEISAN.list.splice(i,1);
     seisanRender(); seisanPushSave();
   }
-  function seisanSetCell(i, key, val){
-    var p=SEISAN.list[i]; if(!p) return;
+  function seisanSetCell(k, key, val){
+    var p=SEISAN.list[seisanFind_(k)]; if(!p){ seisanRender(); return; }
     var n=Number(val)||0;
     if(n>0) p.rows[key]=n; else delete p.rows[key];
     seisanDirtyMark_(p.ampm, p.name);
     seisanRenderTotals();
     seisanPushSave();
   }
-  function seisanSetFunes(i, val){
-    var p=SEISAN.list[i]; if(!p) return;
+  function seisanSetFunes(k, val){
+    var p=SEISAN.list[seisanFind_(k)]; if(!p){ seisanRender(); return; }
     p.funes = Number(val)||0;
     seisanDirtyMark_(p.ampm, p.name);
     seisanRenderTotals(); seisanSyncHome_();
     seisanPushSave();
   }
-  function seisanSetAmpm(i, v){
-    var p=SEISAN.list[i]; if(!p) return;
+  function seisanSetAmpm(k, v){
+    var i=seisanFind_(k); var p=SEISAN.list[i]; if(!p){ seisanRender(); return; }
     var nx=(v==='PM'?'PM':'AM');
     for(var j=0;j<SEISAN.list.length;j++){ if(j!==i && SEISAN.list[j].name===p.name && SEISAN.list[j].ampm===nx){ seisanSetStatus('「'+p.name+'（'+(nx==='PM'?'午後':'午前')+'）」は既に登録済みです','#a76a00'); return; } }
     seisanDirtyMark_(p.ampm, p.name); seisanDirtyMark_(nx, p.name);
@@ -1581,23 +1595,24 @@
   function seisanRender(){
     var wrap=document.getElementById('seisan-list'); if(!wrap) return;
     var html='';
-    SEISAN.list.forEach(function(p,i){
+    SEISAN.list.forEach(function(p){
+      var kq='\''+escJsAttr_(seisanKeyOf_(p))+'\'';
       html+='<div class="seisan-card">';
       html+='<div class="top"><span class="nm">'+escHtml_(p.name)+'</span>'+
         '<span class="seisan-ampm-toggle">'+
-          '<button type="button" class="sa2'+(p.ampm==='AM'?' sel':'')+'" data-ampm="AM" onclick="seisanSetAmpm('+i+',\'AM\')">午前</button>'+
-          '<button type="button" class="sa2'+(p.ampm==='PM'?' sel':'')+'" data-ampm="PM" onclick="seisanSetAmpm('+i+',\'PM\')">午後</button>'+
+          '<button type="button" class="sa2'+(p.ampm==='AM'?' sel':'')+'" data-ampm="AM" onclick="seisanSetAmpm('+kq+',\'AM\')">午前</button>'+
+          '<button type="button" class="sa2'+(p.ampm==='PM'?' sel':'')+'" data-ampm="PM" onclick="seisanSetAmpm('+kq+',\'PM\')">午後</button>'+
         '</span>'+
-        '<button class="del" onclick="seisanDel('+i+')">✕</button></div>';
+        '<button class="del" onclick="seisanDel('+kq+')">✕</button></div>';
       html+='<div class="seisan-funes-row"><span class="fl">🚢 収穫舟数</span>'+
-        '<input class="seisan-funes-input" type="number" min="0" step="1" inputmode="numeric" value="'+(Number(p.funes)||'')+'" onchange="seisanSetFunes('+i+',this.value)" placeholder="0"><span class="fu">舟</span></div>';
+        '<input class="seisan-funes-input" type="number" min="0" step="1" inputmode="numeric" value="'+(Number(p.funes)||'')+'" onchange="seisanSetFunes('+kq+',this.value)" placeholder="0"><span class="fu">舟</span></div>';
       html+='<div class="seisan-grid">';
       var lastGrp=null;
       SEISAN_SIZES.forEach(function(sz){
         if(sz.grp!==lastGrp){ html+='<div class="seisan-grp-h">'+(sz.grp==='土'?'土付き':(sz.grp==='CS'?'C・S（㎏で直接入力）':sz.grp))+'</div>'; lastGrp=sz.grp; }
         var key=seisanSizeKey(sz); var f=Number(p.rows[key])||0;
         html+='<div class="seisan-size"><span class="sz">'+sz.label+'</span>'+
-              '<input type="number" min="0" step="any" value="'+(f||'')+'" onchange="seisanSetCell('+i+',\''+key+'\',this.value)"><span class="u">'+(sz.kgDirect?'㎏':'c/s')+'</span>'+
+              '<input type="number" min="0" step="any" value="'+(f||'')+'" onchange="seisanSetCell('+kq+',\''+key+'\',this.value)"><span class="u">'+(sz.kgDirect?'㎏':'c/s')+'</span>'+
               '<span class="kg">'+(f && !sz.kgDirect ? seisanFmtKg(f*sz.kg)+'kg' : '')+'</span></div>';
       });
       html+='</div>';
@@ -1612,8 +1627,8 @@
 
   // 2026-10-02〜 変更した生産者（時間帯|名前）だけを送る差分保存＋30秒ごとの読み直し＋日付またぎ対応。
   //   以前は開いた時の一覧でその日を丸ごと上書きしていたため、別PCの入力が消えることがあった。
-  var _seisanDirty=false, _seisanDirtyKeys={}, _seisanInflight=0;
-  function seisanDirtyMark_(ampm, name){ _seisanDirtyKeys[((ampm==='PM')?'PM':'AM')+'|'+String(name||'').trim()]=true; }
+  var _seisanDirty=false, _seisanDirtyKeys={}, _seisanInflight=0, _seisanUnsent={};
+  function seisanDirtyMark_(ampm, name){ var k=((ampm==='PM')?'PM':'AM')+'|'+String(name||'').trim(); _seisanDirtyKeys[k]=true; _seisanUnsent[k]=true; }
   function seisanHasPending_(){ return _seisanDirty || _seisanInflight>0 || Object.keys(_seisanDirtyKeys).length>0; }
   // ホーム・舟数モニターの「生産者」＝収穫舟数の合計を、保存を待たずにその場で反映
   function seisanSyncHome_(){
@@ -1639,13 +1654,27 @@
       if(reqDate !== SEISAN.date) return;
       if(silent){ if(!err && !seisanHasPending_()) seisanApplyLive_(data); return; }
       if(seisanHasPending_()) return;   // 読み込み中に入力された＝そちらの保存を優先
-      if(err || !seisanApplyLive_(data)){
-        if(SEISAN.list && SEISAN.list.length){
-          SEISAN.list.forEach(function(p){ seisanDirtyMark_(p.ampm, p.name); });   // ローカルにしか無い入力を送る
-          seisanSetStatus('🟢 接続OK（ローカル入力分を保存中…）','var(--green)'); seisanRender(); seisanPushSave();
+      // 2026-12-10〜 送り直すのは「このPCで変更して、まだ保存を確認できていない人」だけ。
+      //   以前は読み込みに失敗すると手元の全員分を送り、別PCで直した数字を古い値に戻していた。
+      var uns=Object.keys(_seisanUnsent);
+      var ok = !err && data && !data.error && data.date===SEISAN.date;
+      if(!ok){
+        if(uns.length){
+          uns.forEach(function(k){ _seisanDirtyKeys[k]=true; });
+          seisanSetStatus('🟡 読み込めませんでした（このPCの未送信分だけ保存します）','#a76a00'); seisanRender(); seisanPushSave();
         }
-        else { seisanSetStatus(err ? ('🟡 通信失敗（ローカル表示）') : '🟢 保存先に接続OK', err?'#a76a00':'var(--green)'); seisanRender(); }
+        else { seisanSetStatus(err ? ('🟡 通信失敗（前回の内容を表示中）') : '🟢 保存先に接続OK', err?'#a76a00':'var(--green)'); seisanRender(); }
+        return;
       }
+      if(uns.length){
+        var local={}; SEISAN.list.forEach(function(p){ local[seisanKeyOf_(p)]=p; });
+        var merged=(data.list||[]).filter(function(p){ return uns.indexOf(seisanKeyOf_(p))<0; });
+        uns.forEach(function(k){ if(local[k]) merged.push(local[k]); });
+        seisanApplyLive_({ date:data.date, list:merged });
+        uns.forEach(function(k){ _seisanDirtyKeys[k]=true; });
+        seisanPushSave();
+      }
+      else seisanApplyLive_(data);
     });
   }
   var seisanSaveTimer=null;
@@ -1665,6 +1694,7 @@
       gasPost_('seisanSave', { date:date, keys:keys, list:list }, function(d, err){
         _seisanInflight=Math.max(0,_seisanInflight-1);
         if(d && d.ok){
+          if(date===SEISAN.date){ keys.forEach(function(k){ if(!_seisanDirtyKeys[k]) delete _seisanUnsent[k]; }); seisanSaveLocal(); }
           var t=new Date(); seisanSetStatus('🟢 保存済み '+('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2),'var(--green)');
           // 他PCの入力も含めたその日の全員分が返ってくる（新GAS）。まだ送っていない変更が無ければ画面を揃える
           if(d.list && d.date===SEISAN.date && !seisanHasPending_()) seisanApplyLive_({ date:d.date, list:d.list });
@@ -1680,7 +1710,7 @@
   function seisanRollDate_(){
     if(!seisanInited) return false;
     var td=seisanTodayStr(); if(SEISAN.date===td) return false;
-    SEISAN.date=td; SEISAN.list=[]; _seisanDirtyKeys={}; _seisanDirty=false;
+    SEISAN.date=td; SEISAN.list=[]; _seisanDirtyKeys={}; _seisanDirty=false; _seisanUnsent={};
     var lbl=document.getElementById('seisan-date-label'); if(lbl) lbl.textContent='（'+SEISAN.date+'）';
     seisanLoadLocal(); seisanRender(); seisanLoadLive();
     return true;
@@ -2093,8 +2123,11 @@
   /* ===== 圃場（畑）タブ（生産者タブと同じ考え方。広島には生産DX連携が無いため手入力のみ） ===== */
   var HOJO = { date:'', fields:[] };
   function hojoLocalKey(){ return 'hb_hojo_' + HOJO.date; }
-  function hojoLoadLocal(){ try{ var o=JSON.parse(localStorage.getItem(hojoLocalKey())); if(o&&Array.isArray(o.fields)) HOJO.fields=o.fields; }catch(e){} }
-  function hojoSaveLocal(){ try{ localStorage.setItem(hojoLocalKey(), JSON.stringify({fields:HOJO.fields})); }catch(e){} }
+  // pend＝このPCで変更したが、まだ保存成功を確認していない圃場名。閉じても残す。
+  function hojoLoadLocal(){ try{ var o=JSON.parse(localStorage.getItem(hojoLocalKey())); if(o&&Array.isArray(o.fields)) HOJO.fields=o.fields; if(o&&Array.isArray(o.pend)) o.pend.forEach(function(k){ _hojoUnsent[k]=true; }); }catch(e){} }
+  function hojoSaveLocal(){ try{ localStorage.setItem(hojoLocalKey(), JSON.stringify({fields:HOJO.fields, pend:Object.keys(_hojoUnsent)})); }catch(e){} }
+  // 2026-12-10〜 ボタン・入力欄は並び順の番号ではなく圃場名で行を探す（別PCの追加・削除で番号がずれるため）
+  function hojoFind_(nm){ nm=String(nm||'').trim(); for(var j=0;j<HOJO.fields.length;j++){ if(String(HOJO.fields[j].name||'').trim()===nm) return j; } return -1; }
   function hojoSetStatus(txt,color){ var e=document.getElementById('hojo-status'); if(e){ e.textContent=txt; e.style.color=color||'var(--muted)'; } }
 
   var hojoInited=false;
@@ -2116,20 +2149,21 @@
     inp.value=''; inp.focus();
     hojoRender(); hojoPushSave();
   }
-  function hojoBump(i, delta){
-    var f=HOJO.fields[i]; if(!f) return;
+  function hojoBump(nm, delta){
+    var f=HOJO.fields[hojoFind_(nm)]; if(!f){ hojoRender(); return; }
     f.funes = Math.max(0, Math.round(((Number(f.funes)||0) + delta) * 2) / 2);   // 2026-10-03〜 0.5舟単位
     hojoDirtyMark_(f.name);
     hojoRender(); hojoPushSave();
   }
-  function hojoSetVal(i, val){
-    var f=HOJO.fields[i]; if(!f) return;
+  function hojoSetVal(nm, val){
+    var f=HOJO.fields[hojoFind_(nm)]; if(!f){ hojoRender(); return; }
     f.funes = Math.max(0, Math.round((Number(val)||0) * 2) / 2);
     hojoDirtyMark_(f.name);
     hojoRenderTotals(); hojoPushSave();
   }
-  function hojoDelField(i){
-    if(HOJO.fields[i]) hojoDirtyMark_(HOJO.fields[i].name);
+  function hojoDelField(nm){
+    var i=hojoFind_(nm); if(i<0){ hojoRender(); return; }
+    hojoDirtyMark_(HOJO.fields[i].name);
     HOJO.fields.splice(i,1);
     hojoRender(); hojoPushSave();
   }
@@ -2142,7 +2176,8 @@
   }
   function hojoRender(){
     var wrap=document.getElementById('hojo-list'); if(!wrap) return;
-    wrap.innerHTML = HOJO.fields.map(function(f,i){
+    wrap.innerHTML = HOJO.fields.map(function(f){
+      var i='\''+escJsAttr_(String(f.name||'').trim())+'\'';
       return '<div class="hojo-card">'
         + '<div class="top">'+(f.fromDx?'<span class="dx-badge">🔗朝礼</span>':'')+'<span class="nm">'+escHtml_(f.name)+'</span><button class="del" onclick="hojoDelField('+i+')">✕</button></div>'
         + '<div class="fnrow"><span class="fval">'+(Number(f.funes)||0)+'</span><span class="u">舟</span>'
@@ -2158,8 +2193,8 @@
     }
   }
   // 2026-10-02〜 変更した圃場だけを送る差分保存＋30秒ごとの読み直し＋日付またぎ対応（生産者タブと同じ考え方）
-  var _hojoDirty=false, _hojoDirtyKeys={}, _hojoInflight=0, _hojoLoaded=false;
-  function hojoDirtyMark_(name){ _hojoDirtyKeys[String(name||'').trim()]=true; }
+  var _hojoDirty=false, _hojoDirtyKeys={}, _hojoInflight=0, _hojoLoaded=false, _hojoUnsent={};
+  function hojoDirtyMark_(name){ var k=String(name||'').trim(); _hojoDirtyKeys[k]=true; _hojoUnsent[k]=true; }
   function hojoHasPending_(){ return _hojoDirty || _hojoInflight>0 || Object.keys(_hojoDirtyKeys).length>0; }
   function hojoApplyLive_(data){
     if(!data || data.error || data.date!==HOJO.date) return false;
@@ -2179,14 +2214,27 @@
       if(reqDate !== HOJO.date) return;
       if(silent){ if(!err && !hojoHasPending_()) hojoApplyLive_(data); return; }
       if(hojoHasPending_()) return;   // 読み込み中に入力された＝そちらの保存を優先
-      if(err || !hojoApplyLive_(data)){
+      // 2026-12-10〜 送り直すのは「このPCで変更して、まだ保存を確認できていない圃場」だけ（生産者タブと同じ）
+      var uns=Object.keys(_hojoUnsent);
+      var ok = !err && data && !data.error && data.date===HOJO.date;
+      if(!ok){
         _hojoLoaded = true;
-        if(HOJO.fields && HOJO.fields.length){
-          HOJO.fields.forEach(function(f){ hojoDirtyMark_(f.name); });   // ローカルにしか無い入力を送る
-          hojoSetStatus('🟢 接続OK（ローカル入力分を保存中…）','var(--green)'); hojoRender(); hojoPushSave();
+        if(uns.length){
+          uns.forEach(function(k){ _hojoDirtyKeys[k]=true; });
+          hojoSetStatus('🟡 読み込めませんでした（このPCの未送信分だけ保存します）','#a76a00'); hojoRender(); hojoPushSave();
         }
-        else { hojoSetStatus(err ? '🟡 通信失敗（ローカル表示）' : '🟢 保存先に接続OK', err?'#a76a00':'var(--green)'); hojoRender(); }
+        else { hojoSetStatus(err ? '🟡 通信失敗（前回の内容を表示中）' : '🟢 保存先に接続OK', err?'#a76a00':'var(--green)'); hojoRender(); }
+        return;
       }
+      if(uns.length){
+        var local={}; HOJO.fields.forEach(function(f){ local[String(f.name||'').trim()]=f; });
+        var merged=(data.fields||[]).filter(function(f){ return uns.indexOf(String(f.name||'').trim())<0; });
+        uns.forEach(function(k){ if(local[k]) merged.push(local[k]); });
+        hojoApplyLive_({ date:data.date, fields:merged });
+        uns.forEach(function(k){ _hojoDirtyKeys[k]=true; });
+        hojoPushSave();
+      }
+      else hojoApplyLive_(data);
     });
   }
   var hojoSaveTimer=null;
@@ -2206,6 +2254,7 @@
       gasPost_('hojoSave', { date:date, keys:keys, fields:fields }, function(d, err){
         _hojoInflight=Math.max(0,_hojoInflight-1);
         if(d && d.ok){
+          if(date===HOJO.date){ keys.forEach(function(k){ if(!_hojoDirtyKeys[k]) delete _hojoUnsent[k]; }); hojoSaveLocal(); }
           var t=new Date(); hojoSetStatus('🟢 保存済み '+('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2),'var(--green)');
           // 他PCの入力も含めたその日の全圃場が返ってくる（新GAS）。朝礼ボードの🔗印は手元の情報を引き継ぐ
           if(d.fields && d.date===HOJO.date && !hojoHasPending_()){
@@ -2226,7 +2275,7 @@
   function hojoRollDate_(){
     if(!hojoInited) return false;
     var td=todayStr_(); if(HOJO.date===td) return false;
-    HOJO.date=td; HOJO.fields=[]; _hojoDirtyKeys={}; _hojoDirty=false; _hojoLoaded=false;
+    HOJO.date=td; HOJO.fields=[]; _hojoDirtyKeys={}; _hojoDirty=false; _hojoLoaded=false; _hojoUnsent={};
     var lbl=document.getElementById('hojo-date-label'); if(lbl) lbl.textContent=HOJO.date;
     hojoLoadLocal(); hojoRender(); hojoLoadLive();
     return true;
